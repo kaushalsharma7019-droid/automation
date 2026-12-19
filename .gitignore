@@ -30,3 +30,6 @@ frontend/.vite/
 Thumbs.db
 .vscode/
 .idea/
+
+# Third-party cloned video pipeline repos (managed locally, not committed)
+tools/video-pipeline/

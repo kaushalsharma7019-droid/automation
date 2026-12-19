@@ -19,6 +19,7 @@ import { VideoToTextPage } from './pages/app/VideoToTextPage';
 import { TextToVideoPage } from './pages/app/TextToVideoPage';
 import { VideoStudioPage } from './pages/app/VideoStudioPage';
 import { MultiPlatformHubPage } from './pages/app/MultiPlatformHubPage';
+import { VideoPipelinePage } from './pages/app/VideoPipelinePage';
 import { SetupGuidePage } from './pages/app/SetupGuidePage';
 import { SettingsPage } from './pages/app/SettingsPage';
 import {
@@ -97,6 +98,7 @@ export function App() {
                 <Route path="text-to-video" element={<TextToVideoPage />} />
                 <Route path="projects" element={<ProjectsPage />} />
                 <Route path="publish-hub" element={<MultiPlatformHubPage />} />
+                <Route path="video-pipeline" element={<VideoPipelinePage />} />
                 <Route path="setup-guide" element={<SetupGuidePage />} />
                 <Route path="brand-studio" element={<BrandStudioPage />} />
                 <Route path="calendar" element={<CalendarPage />} />

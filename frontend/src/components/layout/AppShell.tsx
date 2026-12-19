@@ -56,6 +56,7 @@ const ROUTE_LABELS: Record<string, string> = {
   'text-to-video': 'Text to Video',
   projects: 'Projects',
   'publish-hub': 'Multi-Platform Hub',
+  'video-pipeline': 'Video Pipeline & Repos',
   'setup-guide': 'Setup Guide & Links',
   'brand-studio': 'Brand Studio',
   calendar: 'Calendar',
@@ -195,6 +196,7 @@ export function AppShell() {
             <SidebarLink to="/app/video-studio" icon={<Video className="h-[18px] w-[18px]" />} label={t('nav.videoStudio')} collapsed={collapsed} />
             <SidebarLink to="/app/video-to-text" icon={<FileText className="h-[18px] w-[18px]" />} label="Video to Text" collapsed={collapsed} />
             <SidebarLink to="/app/text-to-video" icon={<Video className="h-[18px] w-[18px]" />} label="Text to Video" collapsed={collapsed} />
+            <SidebarLink to="/app/video-pipeline" icon={<FolderKanban className="h-[18px] w-[18px]" />} label="10-Step Repo Hub" collapsed={collapsed} />
             <SidebarLink to="/app/brand-studio" icon={<Palette className="h-[18px] w-[18px]" />} label={t('nav.brandStudio')} collapsed={collapsed} />
           </div>
 

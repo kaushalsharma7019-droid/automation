@@ -314,6 +314,14 @@ def test_full_milestone1_user_flow(client):
     assert "Slow Intro" in rj["weak_scene_title"]
     assert rj["next_video_lesson"]
 
+    # 8g. Video Pipeline & Repos Hub
+    pipe = client.get("/api/v2/pipeline/status")
+    assert pipe.status_code == 200
+    assert len(pipe.json()["steps"]) == 10
+    cmds = client.post("/api/v2/pipeline/commands", json={"input_file": "clip.mp4", "output_file": "out.mp4", "preset": "reel_9_16"})
+    assert cmds.status_code == 200
+    assert any("loudnorm" in r["cmd"] for r in cmds.json()["recipes"])
+
     srch = client.get("/api/search?q=Science", headers=headers)
     assert srch.status_code == 200
     assert len(srch.json()["results"]) >= 1
