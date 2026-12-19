@@ -30,11 +30,156 @@ export const MOTION_WORLDS: Array<{ id: MotionWorld; label: string }> = [
   { id: 'journey', label: 'Winding Roadmap & Horizon' },
 ];
 
+export type EmotionFeeling =
+  | 'raw'
+  | 'hopeful'
+  | 'warm'
+  | 'dramatic'
+  | 'calm'
+  | 'joyful'
+  | 'reflective';
+
+export const EMOTION_FEELINGS: Array<{
+  id: EmotionFeeling;
+  label: string;
+  filter: string;
+  tint: string;
+  leak: string;
+  vignette: number;
+  sway: number;
+  description: string;
+}> = [
+  {
+    id: 'raw',
+    label: 'Raw & Authentic',
+    filter: 'contrast(1.08) saturate(0.92) brightness(0.98)',
+    tint: 'rgba(24, 24, 27, 0.08)',
+    leak: 'rgba(255, 237, 213, 0.14)',
+    vignette: 0.42,
+    sway: 1.0,
+    description: 'Subtle organic handheld sway, natural grain warmth, honest contrast.',
+  },
+  {
+    id: 'hopeful',
+    label: 'Hopeful & Uplifting',
+    filter: 'brightness(1.08) saturate(1.18) contrast(1.04)',
+    tint: 'rgba(254, 243, 199, 0.12)',
+    leak: 'rgba(251, 191, 36, 0.24)',
+    vignette: 0.24,
+    sway: 0.55,
+    description: 'Golden sunrise light leak and luminous airy warmth.',
+  },
+  {
+    id: 'warm',
+    label: 'Warm & Cozy',
+    filter: 'sepia(0.22) saturate(1.2) brightness(1.03)',
+    tint: 'rgba(251, 146, 60, 0.12)',
+    leak: 'rgba(253, 186, 116, 0.25)',
+    vignette: 0.36,
+    sway: 0.4,
+    description: 'Amber hearth glow and comforting soft contrast.',
+  },
+  {
+    id: 'dramatic',
+    label: 'Intense & Dramatic',
+    filter: 'contrast(1.28) saturate(0.86) brightness(0.92)',
+    tint: 'rgba(15, 23, 42, 0.24)',
+    leak: 'rgba(244, 63, 94, 0.18)',
+    vignette: 0.62,
+    sway: 1.25,
+    description: 'Deep cinema contrast, stronger vignette, subtle tension pulse.',
+  },
+  {
+    id: 'calm',
+    label: 'Calm & Peaceful',
+    filter: 'saturate(0.94) brightness(1.02) contrast(0.96)',
+    tint: 'rgba(45, 212, 191, 0.08)',
+    leak: 'rgba(153, 246, 228, 0.18)',
+    vignette: 0.26,
+    sway: 0.25,
+    description: 'Gentle cool haze and slow breathing rhythm.',
+  },
+  {
+    id: 'joyful',
+    label: 'Joyful & Energetic',
+    filter: 'saturate(1.3) brightness(1.08) contrast(1.08)',
+    tint: 'rgba(250, 204, 21, 0.08)',
+    leak: 'rgba(56, 189, 248, 0.22)',
+    vignette: 0.18,
+    sway: 0.85,
+    description: 'Vibrant pop colors, lively bokeh float, uplifting glow.',
+  },
+  {
+    id: 'reflective',
+    label: 'Reflective & Nostalgic',
+    filter: 'sepia(0.32) contrast(1.05) brightness(0.95) saturate(0.85)',
+    tint: 'rgba(99, 102, 241, 0.14)',
+    leak: 'rgba(196, 181, 253, 0.2)',
+    vignette: 0.52,
+    sway: 0.6,
+    description: 'Soft faded film nostalgia with drifting memory dust motes.',
+  },
+];
+
 export interface DirectedSceneRender {
   heading: string;
   shortCaption: string;
   world: MotionWorld;
   cameraMotion: CameraMotion;
+  emotion?: EmotionFeeling;
+  emotionIntensity?: number; // 0..1
+  showTextOverlay?: boolean; // false = pure visual storytelling, zero text slapped on video!
+  customMediaEl?: HTMLImageElement | HTMLVideoElement | null;
+}
+
+export function drawEmotionAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  emotion: EmotionFeeling,
+  intensity: number,
+) {
+  const cfg = EMOTION_FEELINGS.find((e) => e.id === emotion) || EMOTION_FEELINGS[0];
+  const amt = Math.max(0, Math.min(1, intensity));
+  if (amt <= 0.01) return;
+
+  // Color wash tint
+  ctx.save();
+  ctx.globalAlpha = amt;
+  ctx.fillStyle = cfg.tint;
+  ctx.fillRect(0, 0, w, h);
+
+  // Moving warm/cool light leak from corner
+  const lx = w * (0.2 + 0.6 * Math.sin(t * Math.PI));
+  const ly = h * (0.18 + 0.1 * Math.cos(t * Math.PI * 2));
+  const leak = ctx.createRadialGradient(lx, ly, 10, lx, ly, Math.min(w, h) * 0.62);
+  leak.addColorStop(0, cfg.leak);
+  leak.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = leak;
+  ctx.fillRect(0, 0, w, h);
+
+  // Floating subtle bokeh / dust motes for living human feeling
+  const moteCount = emotion === 'calm' || emotion === 'reflective' ? 22 : 16;
+  for (let i = 0; i < moteCount; i++) {
+    const mx = (seeded(i * 3 + 7) * w + Math.sin(t * 3 + i) * 28 + w) % w;
+    const my = (seeded(i * 5 + 19) * h - t * (32 + seeded(i) * 44) + h * 2) % h;
+    const mr = 2 + seeded(i + 88) * 6;
+    const ma = (0.08 + 0.18 * Math.abs(Math.sin(t * 5 + i))) * amt;
+    ctx.fillStyle = `rgba(255, 250, 240, ${ma})`;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Organic breathing cinema vignette
+  const breathe = 0.92 + 0.08 * Math.sin(t * Math.PI * 2);
+  const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.max(w, h) * 0.72);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, `rgba(2, 6, 23, ${cfg.vignette * amt * breathe})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
 }
 
 // Deterministic pseudo-random helper so particles don't jitter
@@ -157,17 +302,28 @@ export function drawMotionSceneFrame(
   const cy = h * 0.45;
   const unit = Math.min(w, h);
 
-  // Smooth camera transform (zoom / pan / drift)
+  const emotion: EmotionFeeling = scene.emotion || 'raw';
+  const emotionIntensity = scene.emotionIntensity ?? 0.65;
+  const eCfg = EMOTION_FEELINGS.find((e) => e.id === emotion) || EMOTION_FEELINGS[0];
+
+  // Organic subtle handheld camera sway scaled by emotion
+  const swayX = Math.sin(t * Math.PI * 4) * w * 0.005 * eCfg.sway * emotionIntensity;
+  const swayY = Math.cos(t * Math.PI * 3) * h * 0.004 * eCfg.sway * emotionIntensity;
+
+  // Smooth camera transform (zoom / pan / drift + organic emotion sway)
   ctx.save();
+  if (scene.customMediaEl) {
+    ctx.filter = emotionIntensity > 0.05 ? eCfg.filter : 'none';
+  }
   let scale = 1;
-  let tx = 0;
-  let ty = 0;
+  let tx = swayX;
+  let ty = swayY;
   if (scene.cameraMotion === 'zoom_in') scale = 1 + t * 0.08;
   else if (scene.cameraMotion === 'zoom_out') scale = 1.09 - t * 0.08;
-  else if (scene.cameraMotion === 'pan_right') tx = (t - 0.5) * -w * 0.05;
+  else if (scene.cameraMotion === 'pan_right') tx += (t - 0.5) * -w * 0.05;
   else {
-    tx = Math.sin(t * Math.PI * 2) * w * 0.015;
-    ty = Math.cos(t * Math.PI * 2) * h * 0.012;
+    tx += Math.sin(t * Math.PI * 2) * w * 0.015;
+    ty += Math.cos(t * Math.PI * 2) * h * 0.012;
   }
   ctx.translate(cx + tx, cy + ty);
   ctx.scale(scale, scale);
@@ -175,7 +331,19 @@ export function drawMotionSceneFrame(
 
   let accent = '#6257E8';
 
-  if (scene.world === 'space') {
+  // If the creator uploaded their own video or photo for this scene, render IT cleanly!
+  if (scene.customMediaEl) {
+    ctx.fillStyle = '#090D16';
+    ctx.fillRect(-60, -60, w + 120, h + 120);
+    const el = scene.customMediaEl;
+    const srcW = el instanceof HTMLImageElement ? el.naturalWidth || w : el.videoWidth || w;
+    const srcH = el instanceof HTMLImageElement ? el.naturalHeight || h : el.videoHeight || h;
+    const cover = Math.max(w / srcW, h / srcH);
+    const dw = srcW * cover;
+    const dh = srcH * cover;
+    ctx.drawImage(el, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    accent = '#16B8A6';
+  } else if (scene.world === 'space') {
     accent = '#38BDF8';
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, '#050816');
@@ -626,18 +794,45 @@ export function drawMotionSceneFrame(
 
   ctx.restore();
 
-  // Draw crisp subtitle-style caption (NEVER a giant PPT slide!)
-  drawCaptionBar(
-    ctx,
-    w,
-    h,
-    scene.shortCaption,
-    t,
-    accent,
-    true,
-    audioBars,
-    globalProgress,
-    brandHandle,
-    showProgress,
-  );
+  // Apply Raw Emotion & Feeling atmosphere (color wash, light leak, floating bokeh, breathing vignette)
+  drawEmotionAtmosphere(ctx, w, h, t, emotion, emotionIntensity);
+
+  // Only draw text overlay if explicitly requested (never dump text over bare ongoing video!)
+  const shouldDrawCaption = scene.showTextOverlay === true && scene.shortCaption.trim().length > 0;
+  if (shouldDrawCaption) {
+    drawCaptionBar(
+      ctx,
+      w,
+      h,
+      scene.shortCaption,
+      t,
+      accent,
+      true,
+      audioBars,
+      globalProgress,
+      brandHandle,
+      showProgress,
+    );
+  } else {
+    // Still render ultra-subtle edge progress bar / audio pulse if enabled, zero text!
+    const footY = h - Math.round(h * 0.046);
+    if (audioBars) {
+      const padX = Math.round(w * 0.08);
+      const startX = w - padX - 5 * 9;
+      ctx.fillStyle = accent;
+      for (let i = 0; i < 5; i++) {
+        const bh = 5 + Math.abs(Math.sin(globalProgress * 44 + i * 1.25)) * 16;
+        ctx.beginPath();
+        ctx.roundRect(startX + i * 9, footY - bh, 4, bh, 2);
+        ctx.fill();
+      }
+    }
+    if (showProgress) {
+      const barY = h - 8;
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.fillRect(0, barY, w, 8);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, barY, w * globalProgress, 8);
+    }
+  }
 }

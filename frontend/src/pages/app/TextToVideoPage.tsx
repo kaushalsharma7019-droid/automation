@@ -27,6 +27,8 @@ import { MUSIC_MOODS, MoodPlayer, MusicMood, startMoodSynth } from '../../lib/vi
 import {
   CameraMotion,
   drawMotionSceneFrame,
+  EMOTION_FEELINGS,
+  EmotionFeeling,
   MOTION_WORLDS,
   MotionWorld,
 } from '../../lib/motionScenes';
@@ -61,6 +63,10 @@ interface VideoScene {
   world: MotionWorld;
   cameraMotion: CameraMotion;
   layout: ExplainLayout;
+  emotion?: EmotionFeeling;
+  customMediaUrl?: string;
+  customMediaKind?: 'video' | 'image';
+  customMediaName?: string;
   visualReason?: string;
   aiVideoPrompt?: string;
 }
@@ -182,7 +188,11 @@ export function TextToVideoPage() {
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
 
   const [renderStyle, setRenderStyle] = useState<RenderStyleMode>('motion');
+  const [showTextOverlay, setShowTextOverlay] = useState<boolean>(false); // Default OFF: pure visual storytelling, no text dumped on video!
+  const [globalEmotion, setGlobalEmotion] = useState<EmotionFeeling>('raw');
+  const [emotionIntensity, setEmotionIntensity] = useState<number>(0.65);
   const [videoLanguage, setVideoLanguage] = useState<string>('en');
+  const customMediaCacheRef = useRef<Record<string, HTMLImageElement | HTMLVideoElement>>({});
   const [savedScripts, setSavedScripts] = useState<SavedScriptOption[]>([]);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
   const [themeKey, setThemeKey] = useState<ThemeKey>('dark');
@@ -305,6 +315,56 @@ export function TextToVideoPage() {
     toast.show('Voice removed from library.', 'info');
   };
 
+  const handleUploadSceneMedia = async (sceneId: string, file: File) => {
+    const isVid = file.type.startsWith('video/');
+    const isImg = file.type.startsWith('image/');
+    if (!isVid && !isImg) {
+      toast.show('Upload a video (.mp4/.webm/.mov) or image (.png/.jpg/.webp).', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    let el: HTMLImageElement | HTMLVideoElement;
+    if (isImg) {
+      const img = new Image();
+      img.src = url;
+      await new Promise<void>((res) => { img.onload = () => res(); img.onerror = () => res(); });
+      el = img;
+    } else {
+      const vid = document.createElement('video');
+      vid.src = url;
+      vid.muted = true;
+      vid.loop = true;
+      vid.playsInline = true;
+      await new Promise<void>((res) => { vid.onloadeddata = () => res(); vid.onerror = () => res(); });
+      vid.play().catch(() => {});
+      el = vid;
+    }
+    customMediaCacheRef.current[sceneId] = el;
+    setScenes((prev) =>
+      prev.map((x) =>
+        x.id === sceneId
+          ? { ...x, customMediaUrl: url, customMediaKind: isVid ? 'video' : 'image', customMediaName: file.name }
+          : x,
+      ),
+    );
+    toast.show(`Added your ${isVid ? 'video' : 'photo'} to this scene with emotion grading!`, 'success');
+  };
+
+  const handleClearSceneMedia = (sceneId: string) => {
+    const sc = scenes.find((x) => x.id === sceneId);
+    if (sc?.customMediaUrl) URL.revokeObjectURL(sc.customMediaUrl);
+    const cached = customMediaCacheRef.current[sceneId];
+    if (cached instanceof HTMLVideoElement) cached.pause();
+    delete customMediaCacheRef.current[sceneId];
+    setScenes((prev) =>
+      prev.map((x) =>
+        x.id === sceneId
+          ? { ...x, customMediaUrl: undefined, customMediaKind: undefined, customMediaName: undefined }
+          : x,
+      ),
+    );
+  };
+
   // Animate live preview subtly in motion mode so user IMMEDIATELY sees it is NOT a static PPT!
   useEffect(() => {
     if (rendering || !canvasRef.current || scenes.length === 0) return;
@@ -318,6 +378,10 @@ export function TextToVideoPage() {
     let rafId = 0;
     const start = performance.now();
     const sc = scenes[safeIdx];
+    const customEl = sc.customMediaUrl ? customMediaCacheRef.current[sc.id] || null : null;
+    if (customEl instanceof HTMLVideoElement) {
+      customEl.play().catch(() => {});
+    }
 
     const loop = (now: number) => {
       const localT = ((now - start) % 5200) / 5200;
@@ -332,6 +396,10 @@ export function TextToVideoPage() {
             shortCaption: sc.shortCaption,
             world: sc.world,
             cameraMotion: sc.cameraMotion,
+            emotion: sc.emotion || globalEmotion,
+            emotionIntensity,
+            showTextOverlay,
+            customMediaEl: customEl,
           },
           localT,
           globalT,
@@ -359,7 +427,7 @@ export function TextToVideoPage() {
     };
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [scenes, safeIdx, aspectRatio, themeKey, brandHandle, showProgress, audioMode, renderStyle, rendering]);
+  }, [scenes, safeIdx, aspectRatio, themeKey, brandHandle, showProgress, audioMode, renderStyle, globalEmotion, emotionIntensity, showTextOverlay, rendering]);
 
   const handleUnderstandAndDirect = async (textOverride?: string, langOverride?: string) => {
     const content = (textOverride ?? rawText).trim();
@@ -639,6 +707,10 @@ export function TextToVideoPage() {
         }
 
         const sc = scenes[activeIdx];
+        const customEl = sc.customMediaUrl ? customMediaCacheRef.current[sc.id] || null : null;
+        if (customEl instanceof HTMLVideoElement && customEl.paused) {
+          customEl.play().catch(() => {});
+        }
         if (renderStyle === 'motion') {
           drawMotionSceneFrame(
             ctx,
@@ -649,6 +721,10 @@ export function TextToVideoPage() {
               shortCaption: sc.shortCaption,
               world: sc.world,
               cameraMotion: sc.cameraMotion,
+              emotion: sc.emotion || globalEmotion,
+              emotionIntensity,
+              showTextOverlay,
+              customMediaEl: customEl,
             },
             localProgress,
             globalProgress,
@@ -954,7 +1030,45 @@ export function TextToVideoPage() {
                   onChangeAdjust={setVoiceAdjust}
                   videoDurationSec={totalSec}
                 />
-                <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
+                {renderStyle === 'motion' && (
+              <div className="rounded-control border border-line bg-canvas/60 p-3 space-y-2.5 text-xs">
+                <Select
+                  label="Raw emotion & feeling enhancer"
+                  value={globalEmotion}
+                  onChange={(e) => setGlobalEmotion(e.target.value as EmotionFeeling)}
+                >
+                  {EMOTION_FEELINGS.map((em) => (
+                    <option key={em.id} value={em.id}>{em.label}</option>
+                  ))}
+                </Select>
+                <p className="text-[11px] text-ink-muted">
+                  {EMOTION_FEELINGS.find((em) => em.id === globalEmotion)?.description}
+                </p>
+                <label className="block space-y-1">
+                  <span className="text-ink-secondary">Emotion intensity: {Math.round(emotionIntensity * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={emotionIntensity}
+                    onChange={(e) => setEmotionIntensity(Number(e.target.value))}
+                    className="w-full accent-primary"
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showTextOverlay}
+                    onChange={(e) => setShowTextOverlay(e.target.checked)}
+                    className="rounded border-line text-primary"
+                  />
+                  <span>Show text caption overlay (leave OFF for pure visual video)</span>
+                </label>
+              </div>
+            )}
+
+            <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
                   <input type="checkbox" checked={mixMusicWithVoice} onChange={(e) => setMixMusicWithVoice(e.target.checked)} className="rounded border-line text-primary" />
                   Mix subtle mood music under my voice ({MUSIC_MOODS.find((m) => m.id === musicMood)?.label})
                 </label>
@@ -1114,11 +1228,55 @@ export function TextToVideoPage() {
                       </button>
                     </div>
 
-                    <Input
-                      label="Short on-screen subtitle (minimal, not a PPT wall of text)"
-                      value={sc.shortCaption}
-                      onChange={(e) => setScenes((p) => p.map((x) => (x.id === sc.id ? { ...x, shortCaption: e.target.value } : x)))}
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-[8px] border border-line bg-surface hover:border-primary hover:text-primary px-2.5 py-1.5 text-[11px] font-medium text-ink cursor-pointer">
+                        <Upload className="h-3 w-3 text-primary" />
+                        {sc.customMediaName ? `Replace clip (${sc.customMediaName})` : 'Add my own video / photo here'}
+                        <input
+                          type="file"
+                          accept="video/*,image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleUploadSceneMedia(sc.id, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {sc.customMediaName && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleClearSceneMedia(sc.id);
+                          }}
+                          className="text-[11px] text-error hover:underline"
+                        >
+                          Remove clip (use visual world)
+                        </button>
+                      )}
+                      <select
+                        value={sc.emotion || globalEmotion}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          setScenes((p) => p.map((x) => (x.id === sc.id ? { ...x, emotion: e.target.value as EmotionFeeling } : x)))
+                        }
+                        aria-label={`Scene ${idx + 1} emotion`}
+                        className="ml-auto rounded-[8px] border border-line bg-surface px-2 py-1 text-[11px] text-ink"
+                      >
+                        {EMOTION_FEELINGS.map((em) => (
+                          <option key={em.id} value={em.id}>Mood: {em.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {showTextOverlay && (
+                      <Input
+                        label="Short on-screen caption (optional)"
+                        value={sc.shortCaption}
+                        onChange={(e) => setScenes((p) => p.map((x) => (x.id === sc.id ? { ...x, shortCaption: e.target.value } : x)))}
+                      />
+                    )}
 
                     {sc.visualReason && (
                       <p className="text-[11px] text-secondary font-medium">Why this visual: {sc.visualReason}</p>
@@ -1173,6 +1331,44 @@ export function TextToVideoPage() {
                 <Input label="Channel handle" value={brandHandle} onChange={(e) => setBrandHandle(e.target.value)} />
               )}
             </div>
+            {renderStyle === 'motion' && (
+              <div className="rounded-control border border-line bg-canvas/60 p-3 space-y-2.5 text-xs">
+                <Select
+                  label="Raw emotion & feeling enhancer"
+                  value={globalEmotion}
+                  onChange={(e) => setGlobalEmotion(e.target.value as EmotionFeeling)}
+                >
+                  {EMOTION_FEELINGS.map((em) => (
+                    <option key={em.id} value={em.id}>{em.label}</option>
+                  ))}
+                </Select>
+                <p className="text-[11px] text-ink-muted">
+                  {EMOTION_FEELINGS.find((em) => em.id === globalEmotion)?.description}
+                </p>
+                <label className="block space-y-1">
+                  <span className="text-ink-secondary">Emotion intensity: {Math.round(emotionIntensity * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={emotionIntensity}
+                    onChange={(e) => setEmotionIntensity(Number(e.target.value))}
+                    className="w-full accent-primary"
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showTextOverlay}
+                    onChange={(e) => setShowTextOverlay(e.target.checked)}
+                    className="rounded border-line text-primary"
+                  />
+                  <span>Show text caption overlay (leave OFF for pure visual video)</span>
+                </label>
+              </div>
+            )}
+
             <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
               <input type="checkbox" checked={showProgress} onChange={(e) => setShowProgress(e.target.checked)} className="rounded border-line text-primary" />
               Show subtle progress bar
