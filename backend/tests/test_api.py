@@ -322,6 +322,30 @@ def test_full_milestone1_user_flow(client):
     assert cmds.status_code == 200
     assert any("loudnorm" in r["cmd"] for r in cmds.json()["recipes"])
 
+    # 8h. Distribution channels CRUD + one-click distribute
+    ch = client.post("/api/v2/pipeline/channels", headers=headers, json={
+        "platform": "youtube_shorts",
+        "channel_name": "@TestShorts",
+        "channel_url": "https://youtube.com/@TestShorts",
+    })
+    assert ch.status_code == 201
+    assert ch.json()["connection_status"] == "disconnected"  # Never fakes OAuth connected
+    ch_id = ch.json()["id"]
+
+    dist = client.post("/api/v2/pipeline/distribute", headers=headers, json={
+        "channel_ids": [ch_id],
+        "title": "My First Short",
+        "caption": "Quick honest tip",
+        "hashtags": ["#Shorts"],
+        "asset_type": "video",
+    })
+    assert dist.status_code == 201
+    assert dist.json()["distributed_count"] == 1
+    assert dist.json()["jobs"][0]["status"] == "ready_manual"
+
+    del_ch = client.delete(f"/api/v2/pipeline/channels/{ch_id}", headers=headers)
+    assert del_ch.status_code == 200
+
     srch = client.get("/api/search?q=Science", headers=headers)
     assert srch.status_code == 200
     assert len(srch.json()["results"]) >= 1

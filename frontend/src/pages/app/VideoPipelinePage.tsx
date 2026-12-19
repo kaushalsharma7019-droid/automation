@@ -6,11 +6,16 @@ import {
   Copy,
   ExternalLink,
   GitBranch,
+  Plus,
+  Send,
+  Share2,
   Terminal,
+  Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { useToast } from '../../lib/toast';
-import { Badge, Button, Card, Input, Select, Skeleton } from '../../components/ui';
+import { Badge, Button, Card, Input, Select, Skeleton, Textarea } from '../../components/ui';
+import { ShareSheet } from '../../components/ui/ShareSheet';
 
 interface RepoEntry {
   id: number;
@@ -46,6 +51,17 @@ interface Recipe {
   cmd: string;
 }
 
+interface DistChannel {
+  id: string;
+  platform: 'youtube' | 'youtube_shorts' | 'instagram' | 'facebook' | 'linkedin' | 'x';
+  platform_label: string;
+  channel_name: string;
+  channel_url: string;
+  connection_status: string;
+  api_configured: boolean;
+  upload_url: string;
+}
+
 export function VideoPipelinePage() {
   const toast = useToast();
   const [data, setData] = useState<PipelineStatus | null>(null);
@@ -57,6 +73,107 @@ export function VideoPipelinePage() {
   const [trimEnd, setTrimEnd] = useState('00:00:45');
   const [preset, setPreset] = useState<'reel_9_16' | 'youtube_16_9' | 'linkedin_1_1'>('reel_9_16');
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+
+  // Distribution Channels state
+  const [channels, setChannels] = useState<DistChannel[]>([]);
+  const [setupLinks, setSetupLinks] = useState<Record<string, { label: string; create_url: string; upload_url: string }>>({});
+  const [newPlatform, setNewPlatform] = useState<DistChannel['platform']>('youtube_shorts');
+  const [newChannelName, setNewChannelName] = useState('');
+  const [newChannelUrl, setNewChannelUrl] = useState('');
+  const [creatingCh, setCreatingCh] = useState(false);
+
+  // Distribute payload state
+  const [selectedChIds, setSelectedChIds] = useState<string[]>([]);
+  const [distTitle, setDistTitle] = useState('');
+  const [distCaption, setDistCaption] = useState('');
+  const [distTags, setDistTags] = useState('#Shorts #CreatorPilot');
+  const [distributing, setDistributing] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const loadChannels = async () => {
+    try {
+      const res = await apiRequest<{
+        items: DistChannel[];
+        setup_links: Record<string, { label: string; create_url: string; upload_url: string }>;
+      }>('/api/v2/pipeline/channels');
+      setChannels(res.items);
+      setSetupLinks(res.setup_links);
+    } catch {
+      // user might not be signed in yet if visited directly
+    }
+  };
+
+  useEffect(() => {
+    loadChannels();
+  }, []);
+
+  const handleCreateChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newChannelName.trim()) {
+      toast.show('Enter a channel name or handle.', 'error');
+      return;
+    }
+    setCreatingCh(true);
+    try {
+      const ch = await apiRequest<DistChannel>('/api/v2/pipeline/channels', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: newPlatform,
+          channel_name: newChannelName.trim(),
+          channel_url: newChannelUrl.trim(),
+        }),
+      });
+      setChannels((prev) => [ch, ...prev]);
+      setSelectedChIds((prev) => [...prev, ch.id]);
+      setNewChannelName('');
+      setNewChannelUrl('');
+      toast.show(`Added channel "${ch.channel_name}" to your distribution pipeline.`, 'success');
+    } catch (err: any) {
+      toast.show(err?.message || 'Could not add channel.', 'error');
+    } finally {
+      setCreatingCh(false);
+    }
+  };
+
+  const handleDeleteChannel = async (id: string) => {
+    try {
+      await apiRequest(`/api/v2/pipeline/channels/${id}`, { method: 'DELETE' });
+      setChannels((prev) => prev.filter((c) => c.id !== id));
+      setSelectedChIds((prev) => prev.filter((x) => x !== id));
+      toast.show('Channel removed.', 'info');
+    } catch (err: any) {
+      toast.show(err?.message || 'Could not delete channel.', 'error');
+    }
+  };
+
+  const handleDistribute = async () => {
+    if (selectedChIds.length === 0) {
+      toast.show('Select at least one distribution channel.', 'error');
+      return;
+    }
+    if (!distTitle.trim()) {
+      toast.show('Enter a video / post title to distribute.', 'error');
+      return;
+    }
+    setDistributing(true);
+    try {
+      const res = await apiRequest<{ distributed_count: number }>('/api/v2/pipeline/distribute', {
+        method: 'POST',
+        body: JSON.stringify({
+          channel_ids: selectedChIds,
+          title: distTitle.trim(),
+          caption: distCaption.trim() || distTitle.trim(),
+          hashtags: distTags.split(/\s+/).filter(Boolean),
+          asset_type: 'video',
+        }),
+      });
+      toast.show(`Queued across ${res.distributed_count} channel(s)! View in 6-App Hub → Publish Queue.`, 'success');
+    } catch (err: any) {
+      toast.show(err?.message || 'Distribution failed.', 'error');
+    } finally {
+      setDistributing(false);
+    }
+  };
 
   useEffect(() => {
     apiRequest<PipelineStatus>('/api/v2/pipeline/status')
@@ -144,6 +261,165 @@ export function VideoPipelinePage() {
           </Link>
         ))}
       </div>
+
+      {/* Distribution Channels & Multi-Channel Distribution Pipeline */}
+      <Card className="space-y-5 border-primary/25">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-ink">Distribution Channels &amp; One-Click Share Pipeline</h2>
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Create your channels across the 6 platforms (no passwords stored — official OAuth required for auto-post), queue one Short across multiple channels, or share directly right now.
+            </p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setShareOpen(true)}>
+            <Share2 className="h-4 w-4 text-primary" /> Share now
+          </Button>
+        </div>
+
+        {/* Add channel form */}
+        <form onSubmit={handleCreateChannel} className="grid sm:grid-cols-12 gap-3 items-end rounded-control border border-line bg-canvas/60 p-3.5">
+          <div className="sm:col-span-3">
+            <Select label="Platform" value={newPlatform} onChange={(e) => setNewPlatform(e.target.value as any)}>
+              <option value="youtube_shorts">YouTube Shorts</option>
+              <option value="youtube">YouTube (Long-Form)</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+              <option value="linkedin">LinkedIn</option>
+              <option value="x">X (Twitter)</option>
+            </Select>
+          </div>
+          <div className="sm:col-span-4">
+            <Input
+              label="Channel name / @handle"
+              value={newChannelName}
+              onChange={(e) => setNewChannelName(e.target.value)}
+              placeholder="e.g. @MyShortsChannel"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <Input
+              label="Channel URL (optional)"
+              value={newChannelUrl}
+              onChange={(e) => setNewChannelUrl(e.target.value)}
+              placeholder="https://youtube.com/@..."
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Button type="submit" loading={creatingCh} className="w-full">
+              <Plus className="h-4 w-4" /> Add channel
+            </Button>
+          </div>
+        </form>
+
+        {/* Official Create-New-Channel Links */}
+        {Object.keys(setupLinks).length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="text-ink-muted font-medium">Don’t have a channel yet? Create officially:</span>
+            {Object.entries(setupLinks).map(([code, meta]) => (
+              <a
+                key={code}
+                href={meta.create_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-ink-secondary hover:border-primary hover:text-primary"
+              >
+                {meta.label} <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            ))}
+          </div>
+        )}
+
+        {/* Saved Channels + Selection */}
+        {channels.length === 0 ? (
+          <p className="text-xs text-ink-muted py-2">No distribution channels added yet. Add your first channel above.</p>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {channels.map((ch) => {
+              const checked = selectedChIds.includes(ch.id);
+              return (
+                <div
+                  key={ch.id}
+                  className={`rounded-control border p-3 text-xs flex items-start justify-between gap-2 transition-colors ${
+                    checked ? 'border-primary bg-primary-soft/35' : 'border-line bg-surface'
+                  }`}
+                >
+                  <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedChIds((prev) =>
+                          prev.includes(ch.id) ? prev.filter((x) => x !== ch.id) : [...prev, ch.id],
+                        )
+                      }
+                      className="mt-0.5 rounded border-line text-primary"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">{ch.channel_name}</p>
+                      <p className="text-[11px] text-ink-muted">{ch.platform_label}</p>
+                      <Badge tone={ch.api_configured ? 'success' : 'neutral'} className="mt-1">
+                        {ch.api_configured ? 'OAuth ready' : 'Manual share ready'}
+                      </Badge>
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteChannel(ch.id)}
+                    aria-label={`Remove ${ch.channel_name}`}
+                    className="text-ink-muted hover:text-error p-1"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Distribute Form */}
+        <div className="rounded-control border border-line bg-canvas/50 p-3.5 space-y-3">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Video / Short title to distribute"
+              value={distTitle}
+              onChange={(e) => setDistTitle(e.target.value)}
+              placeholder="e.g. How to Start With Zero Budget"
+            />
+            <Input
+              label="Hashtags"
+              value={distTags}
+              onChange={(e) => setDistTags(e.target.value)}
+              placeholder="#Shorts #Learning #CreatorPilot"
+            />
+          </div>
+          <Textarea
+            label="Caption / Description"
+            value={distCaption}
+            onChange={(e) => setDistCaption(e.target.value)}
+            placeholder="Write a clear hook + single call-to-action…"
+            className="min-h-[70px] text-xs"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link to="/app/publish-hub" className="text-xs text-primary font-medium hover:underline">
+              Open 6-App Hub &amp; Publish Queue →
+            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setShareOpen(true)}>
+                <Share2 className="h-3.5 w-3.5" /> Share directly
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                loading={distributing}
+                disabled={selectedChIds.length === 0}
+                onClick={handleDistribute}
+              >
+                <Send className="h-3.5 w-3.5" /> Distribute to {selectedChIds.length} channel(s)
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* Live FFmpeg One-Liner Builder */}
       <Card className="space-y-4">
@@ -244,6 +520,14 @@ export function VideoPipelinePage() {
           </table>
         </div>
       </Card>
+
+      <ShareSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={distTitle || 'My New Short Video'}
+        text={distCaption || 'Check out my latest video created in CreatorPilot AI.'}
+        hashtags={distTags.split(/\s+/).filter(Boolean)}
+      />
     </div>
   );
 }

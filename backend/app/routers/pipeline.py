@@ -7,11 +7,18 @@ subtitle burn-in, and platform-ready exports.
 
 import importlib.util
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.deps import get_current_user
+from app.models import PlatformProfile, PlatformVariant, PublishJob, SocialAccount, User
+from app.routers.loop_v2 import _is_platform_api_configured, seed_platform_profiles
 
 router = APIRouter(prefix="/api/v2/pipeline", tags=["video-pipeline"])
 
@@ -121,4 +128,186 @@ def build_ffmpeg_commands(payload: FFmpegRecipeRequest):
             {"label": "High-quality final export (H.264 CRF 18)", "cmd": f'ffmpeg -i "{inp}" -c:v libx264 -crf 18 -preset slow -c:a aac -b:a 192k "{out}"'},
             {"label": "Install missing local tools (Windows)", "cmd": "winget install Gyan.FFmpeg\npip install yt-dlp openai-whisper"},
         ],
+    }
+
+
+# =====================================================================
+# Distribution Channels & One-Click Multi-Channel Distribution Pipeline
+# (Never stores passwords; honest manual_ready vs OAuth connected state)
+# =====================================================================
+
+CHANNEL_SETUP_LINKS: dict[str, dict[str, str]] = {
+    "youtube": {"label": "YouTube Channel", "create_url": "https://studio.youtube.com/", "upload_url": "https://studio.youtube.com/channel/UC/videos/upload"},
+    "youtube_shorts": {"label": "YouTube Shorts", "create_url": "https://studio.youtube.com/", "upload_url": "https://studio.youtube.com/channel/UC/videos/upload"},
+    "instagram": {"label": "Instagram Reels / Page", "create_url": "https://www.instagram.com/", "upload_url": "https://www.instagram.com/"},
+    "facebook": {"label": "Facebook Page", "create_url": "https://www.facebook.com/pages/create/", "upload_url": "https://business.facebook.com/"},
+    "linkedin": {"label": "LinkedIn Profile / Page", "create_url": "https://www.linkedin.com/company/setup/new/", "upload_url": "https://www.linkedin.com/feed/"},
+    "x": {"label": "X (Twitter) Account", "create_url": "https://x.com/", "upload_url": "https://x.com/compose/post"},
+}
+
+
+class CreateChannelRequest(BaseModel):
+    platform: Literal["youtube", "youtube_shorts", "instagram", "facebook", "linkedin", "x"]
+    channel_name: str = Field(..., min_length=1, max_length=120)
+    channel_url: str = Field(default="", max_length=300)
+
+
+@router.get("/channels")
+def list_distribution_channels(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(SocialAccount)
+        .filter(SocialAccount.user_id == user.id, SocialAccount.deleted_at.is_(None))
+        .order_by(SocialAccount.created_at.desc())
+        .all()
+    )
+    items = []
+    for r in rows:
+        meta = CHANNEL_SETUP_LINKS.get(r.platform, {"label": r.platform, "create_url": "", "upload_url": ""})
+        items.append({
+            "id": r.id,
+            "platform": r.platform,
+            "platform_label": meta["label"],
+            "channel_name": r.account_handle,
+            "channel_url": r.external_account_id,
+            "connection_status": r.connection_status,  # 'connected' ONLY after OAuth; otherwise 'disconnected' / manual_ready
+            "api_configured": _is_platform_api_configured(r.platform),
+            "upload_url": meta["upload_url"],
+            "created_at": r.created_at.isoformat(),
+        })
+    return {
+        "items": items,
+        "setup_links": CHANNEL_SETUP_LINKS,
+        "security_note": "Distribution channels never ask for or store passwords. Official OAuth is required before any account is marked 'connected'.",
+    }
+
+
+@router.post("/channels", status_code=status.HTTP_201_CREATED)
+def create_distribution_channel(
+    payload: CreateChannelRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Normalize youtube_shorts under 'youtube' if needed? Keep exact platform code for clarity in pipeline!
+    row = SocialAccount(
+        user_id=user.id,
+        platform=payload.platform,
+        account_handle=payload.channel_name.strip(),
+        external_account_id=payload.channel_url.strip(),
+        connection_status="disconnected",  # Honest: OAuth not completed yet (never fake 'connected'!)
+        granted_scopes=[],
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    meta = CHANNEL_SETUP_LINKS.get(row.platform, {"label": row.platform, "upload_url": ""})
+    return {
+        "id": row.id,
+        "platform": row.platform,
+        "platform_label": meta["label"],
+        "channel_name": row.account_handle,
+        "channel_url": row.external_account_id,
+        "connection_status": row.connection_status,
+        "api_configured": _is_platform_api_configured(row.platform),
+        "upload_url": meta["upload_url"],
+    }
+
+
+@router.delete("/channels/{channel_id}")
+def delete_distribution_channel(
+    channel_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = (
+        db.query(SocialAccount)
+        .filter(SocialAccount.id == channel_id, SocialAccount.user_id == user.id, SocialAccount.deleted_at.is_(None))
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found.")
+    row.deleted_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"message": "Channel removed from pipeline."}
+
+
+class DistributeRequest(BaseModel):
+    channel_ids: list[str] = Field(..., min_length=1)
+    title: str = Field(..., min_length=1, max_length=240)
+    caption: str = Field(default="", max_length=4000)
+    hashtags: list[str] = Field(default_factory=list)
+    asset_type: Literal["video", "photo", "post"] = "video"
+    source_style: str = "Educational"
+    language: str = "en"
+
+
+@router.post("/distribute", status_code=status.HTTP_201_CREATED)
+def distribute_to_channels(
+    payload: DistributeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    seed_platform_profiles(db)
+    channels = (
+        db.query(SocialAccount)
+        .filter(
+            SocialAccount.user_id == user.id,
+            SocialAccount.id.in_(payload.channel_ids),
+            SocialAccount.deleted_at.is_(None),
+        )
+        .all()
+    )
+    if not channels:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No matching channels found.")
+
+    created_jobs = []
+    for ch in channels:
+        prof = db.query(PlatformProfile).filter(PlatformProfile.code == ch.platform).first()
+        aspect = prof.aspect_ratios[0] if (prof and prof.aspect_ratios) else "9:16"
+        variant_caption = payload.caption.strip() or payload.title.strip()
+        if ch.platform == "x":
+            variant_caption = variant_caption[:240]
+        elif ch.platform == "youtube_shorts" and "#Shorts" not in variant_caption:
+            variant_caption = f"{variant_caption} #Shorts"
+
+        variant = PlatformVariant(
+            user_id=user.id,
+            platform_code=ch.platform,
+            asset_type=payload.asset_type,
+            source_style=payload.source_style,
+            language=payload.language,
+            aspect_ratio=aspect,
+            title=payload.title.strip()[:240],
+            caption=variant_caption,
+            hashtags=payload.hashtags,
+            cta_line=f"Shared via channel: {ch.account_handle}",
+            adaptation_reason=f"Queued for '{ch.account_handle}' ({ch.platform}) with {aspect} packaging.",
+            status="ready_manual" if not _is_platform_api_configured(ch.platform) else "reviewed",
+        )
+        db.add(variant)
+        db.flush()
+
+        api_ready = _is_platform_api_configured(ch.platform)
+        job = PublishJob(
+            user_id=user.id,
+            variant_id=variant.id,
+            platform_code=ch.platform,
+            publish_mode="official_api" if api_ready else "manual_fallback",
+            status="queued" if api_ready else "ready_manual",
+            error_message="" if api_ready else f"Manual share/upload ready for '{ch.account_handle}' (official OAuth not configured).",
+        )
+        db.add(job)
+        db.flush()
+        created_jobs.append({
+            "job_id": job.id,
+            "variant_id": variant.id,
+            "channel_name": ch.account_handle,
+            "platform": ch.platform,
+            "status": job.status,
+            "publish_mode": job.publish_mode,
+        })
+
+    db.commit()
+    return {
+        "distributed_count": len(created_jobs),
+        "jobs": created_jobs,
     }

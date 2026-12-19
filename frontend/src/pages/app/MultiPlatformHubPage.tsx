@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Layers,
   Send,
+  Share2,
   ShieldAlert,
   Sparkles,
   TrendingDown,
@@ -19,6 +20,7 @@ import {
 import { apiRequest } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, EmptyState, Input, Select, Skeleton, Textarea } from '../../components/ui';
+import { ShareSheet } from '../../components/ui/ShareSheet';
 
 interface PlatformProfileDTO {
   code: string;
@@ -122,6 +124,7 @@ export function MultiPlatformHubPage() {
 
   // Manual publish URL map
   const [urlInputs, setUrlInputs] = useState<Record<string, string>>({});
+  const [shareVariant, setShareVariant] = useState<VariantDTO | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -553,6 +556,13 @@ export function MultiPlatformHubPage() {
                     >
                       <Copy className="h-3.5 w-3.5" /> Copy
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setShareVariant(v)}
+                    >
+                      <Share2 className="h-3.5 w-3.5" /> Share
+                    </Button>
                     <Button size="sm" onClick={() => handleQueueJob(v)}>
                       <Send className="h-3.5 w-3.5" /> Send to Queue
                     </Button>
@@ -696,6 +706,14 @@ export function MultiPlatformHubPage() {
           </div>
         </div>
       )}
+
+      <ShareSheet
+        open={Boolean(shareVariant)}
+        onClose={() => setShareVariant(null)}
+        title={shareVariant?.title || ''}
+        text={shareVariant?.caption || ''}
+        hashtags={shareVariant?.hashtags || []}
+      />
     </div>
   );
 }

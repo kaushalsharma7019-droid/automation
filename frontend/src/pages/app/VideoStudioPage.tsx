@@ -18,6 +18,7 @@ import {
   Play,
   RotateCcw,
   Scissors,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -30,6 +31,7 @@ import { MUSIC_MOODS, MoodPlayer, MusicMood, startMoodSynth } from '../../lib/vi
 import { Badge, Button, Card, Input, ProgressBar, Select, Textarea } from '../../components/ui';
 import { WorkflowChain } from '../../components/ui/WorkflowChain';
 import { SoundCheckWidget } from '../../components/ui/SoundCheckWidget';
+import { ShareSheet } from '../../components/ui/ShareSheet';
 import { SongSuggestionsPanel, VoiceLibraryAdjuster } from '../../components/ui/VoiceAndSongPanel';
 import {
   DEFAULT_VOICE_ADJUST,
@@ -139,6 +141,7 @@ export function VideoStudioPage() {
   const [outputSize, setOutputSize] = useState(0);
   const [outputSource, setOutputSource] = useState('');
   const [savingProject, setSavingProject] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   // Camera & Teleprompter state
   const [camConsent, setCamConsent] = useState(false);
@@ -1441,6 +1444,9 @@ export function VideoStudioPage() {
             <Button onClick={handleDownloadOutput}>
               <Download className="h-4 w-4" /> Download .webm video
             </Button>
+            <Button variant="outline" onClick={() => setShareOpen(true)}>
+              <Share2 className="h-4 w-4" /> Share
+            </Button>
             <Button variant="outline" loading={savingProject} onClick={handleSaveToProjects}>
               <FolderPlus className="h-4 w-4" /> Save to Projects
             </Button>
@@ -1456,6 +1462,16 @@ export function VideoStudioPage() {
           </div>
         </Card>
       )}
+
+      <ShareSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={title || 'My Studio Video'}
+        text={prompterText.slice(0, 260) || 'Created in CreatorPilot AI Video Studio.'}
+        hashtags={['#Shorts', '#CreatorPilot']}
+        videoBlobUrl={outputUrl}
+        fileName={`${(title || 'my-video').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}.webm`}
+      />
     </div>
   );
 }

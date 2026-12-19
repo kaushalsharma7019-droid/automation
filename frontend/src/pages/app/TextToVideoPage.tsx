@@ -13,6 +13,7 @@ import {
   Music,
   Play,
   Plus,
+  Share2,
   Sparkles,
   Square,
   Trash2,
@@ -41,6 +42,7 @@ import {
 } from '../../lib/videoRenderer';
 import { Badge, Button, Card, Input, ProgressBar, Select, Textarea } from '../../components/ui';
 import { WorkflowChain } from '../../components/ui/WorkflowChain';
+import { ShareSheet } from '../../components/ui/ShareSheet';
 import { SongSuggestionsPanel, VoiceLibraryAdjuster } from '../../components/ui/VoiceAndSongPanel';
 import {
   DEFAULT_VOICE_ADJUST,
@@ -263,6 +265,7 @@ export function TextToVideoPage() {
   const [videoHasAudio, setVideoHasAudio] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [savingProj, setSavingProj] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const cancelRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -1580,10 +1583,22 @@ export function TextToVideoPage() {
                 >
                   <Download className="h-4 w-4" /> Download .webm
                 </Button>
+                <Button variant="outline" onClick={() => setShareOpen(true)}>
+                  <Share2 className="h-4 w-4" /> Share
+                </Button>
                 <Link to="/app/projects">
                   <Button variant="outline">Projects</Button>
                 </Link>
               </div>
+              <ShareSheet
+                open={shareOpen}
+                onClose={() => setShareOpen(false)}
+                title={projectTitle || 'My Animated Short'}
+                text={scenes[0]?.body || 'Created in CreatorPilot AI.'}
+                hashtags={['#Shorts', '#CreatorPilot']}
+                videoBlobUrl={videoUrl}
+                fileName={`${(projectTitle || 'animated-video').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}.webm`}
+              />
               <p className="text-[11px] text-ink-muted pt-1">
                 Want a different vibe? Pick a suggested song under <strong>2. Relatable audio</strong> and re-export.
               </p>
