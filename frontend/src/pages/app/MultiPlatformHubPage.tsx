@@ -291,6 +291,9 @@ export function MultiPlatformHubPage() {
             Create once, adapt honestly for 6 platforms, publish via official APIs or manual fallback, and trace viewer drop-offs back to the exact weak scene.
           </p>
         </div>
+        <Link to="/app/setup-guide">
+          <Button variant="outline" size="sm">Setup guide &amp; API links</Button>
+        </Link>
       </div>
 
       {/* Honesty & Monetization Principle Banner */}

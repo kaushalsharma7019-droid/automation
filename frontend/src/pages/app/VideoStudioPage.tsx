@@ -5,7 +5,9 @@ import {
   ArrowUp,
   Camera,
   Clock,
+  Copy,
   Download,
+  ExternalLink,
   Film,
   FolderPlus,
   Image as ImageIcon,
@@ -15,6 +17,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Scissors,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -26,10 +29,12 @@ import { useToast } from '../../lib/toast';
 import { MUSIC_MOODS, MoodPlayer, MusicMood, startMoodSynth } from '../../lib/videoAudio';
 import { Badge, Button, Card, Input, ProgressBar, Select, Textarea } from '../../components/ui';
 import { WorkflowChain } from '../../components/ui/WorkflowChain';
-import { VoiceLibraryAdjuster } from '../../components/ui/VoiceAndSongPanel';
+import { SoundCheckWidget } from '../../components/ui/SoundCheckWidget';
+import { SongSuggestionsPanel, VoiceLibraryAdjuster } from '../../components/ui/VoiceAndSongPanel';
 import {
   DEFAULT_VOICE_ADJUST,
   deleteVoiceFromLibrary,
+  getSongSuggestions,
   listSavedVoices,
   SavedVoiceRecord,
   scheduleAdjustedVoice,
@@ -50,14 +55,28 @@ interface SavedScript {
   language?: string;
 }
 
+type ClipFilter = 'none' | 'warm' | 'cool' | 'contrast' | 'bw';
+type ClipTransition = 'cut' | 'fade' | 'zoom';
+
 interface MediaClip {
   id: string;
   name: string;
   kind: 'image' | 'video';
   url: string;
   durationSec: number;
+  trimStartSec: number;
   caption: string;
+  filter: ClipFilter;
+  transition: ClipTransition;
 }
+
+const FILTER_CSS: Record<ClipFilter, string> = {
+  none: 'none',
+  warm: 'sepia(0.28) saturate(1.22) brightness(1.04)',
+  cool: 'hue-rotate(12deg) saturate(0.95) brightness(1.02)',
+  contrast: 'contrast(1.22) saturate(1.1)',
+  bw: 'grayscale(1) contrast(1.15)',
+};
 
 const ASPECT_DIMS: Record<AspectRatio, { w: number; h: number; label: string }> = {
   '16:9': { w: 1280, h: 720, label: '16:9 Widescreen' },
@@ -152,6 +171,7 @@ export function VideoStudioPage() {
   const [licenseConfirmed, setLicenseConfirmed] = useState(false);
   const [assembleAspect, setAssembleAspect] = useState<AspectRatio>('9:16');
   const [assembleMood, setAssembleMood] = useState<MusicMood>('lofi');
+  const [assembleMusicVol, setAssembleMusicVol] = useState<number>(0.42);
   const [savedVoices, setSavedVoices] = useState<SavedVoiceRecord[]>([]);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string | null>(null);
   const [voiceAdjust, setVoiceAdjust] = useState<VoiceAdjustSettings>(DEFAULT_VOICE_ADJUST);
@@ -464,7 +484,10 @@ export function VideoStudioPage() {
         kind: isImg ? 'image' : 'video',
         url: URL.createObjectURL(file),
         durationSec: isImg ? 4 : 6,
+        trimStartSec: 0,
         caption: '',
+        filter: 'none',
+        transition: 'fade',
       });
     }
     if (added.length === 0) {
@@ -486,9 +509,55 @@ export function VideoStudioPage() {
     });
   };
 
+  const splitClip = (idx: number) => {
+    const clip = clips[idx];
+    if (!clip || clip.durationSec < 4) {
+      toast.show('Clip must be at least 4s long to split.', 'info');
+      return;
+    }
+    const half = Math.round((clip.durationSec / 2) * 10) / 10;
+    const part1: MediaClip = { ...clip, durationSec: half };
+    const part2: MediaClip = {
+      ...clip,
+      id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `${clip.name} (Part 2)`,
+      durationSec: Math.round((clip.durationSec - half) * 10) / 10,
+      trimStartSec: clip.kind === 'video' ? clip.trimStartSec + half : 0,
+    };
+    setClips((prev) => [...prev.slice(0, idx), part1, part2, ...prev.slice(idx + 1)]);
+    toast.show('Clip split into 2 editable scenes.', 'success');
+  };
+
+  const duplicateClip = (idx: number) => {
+    const clip = clips[idx];
+    if (!clip) return;
+    const copy: MediaClip = {
+      ...clip,
+      id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `${clip.name} (Copy)`,
+    };
+    setClips((prev) => [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)]);
+    toast.show('Scene duplicated.', 'info');
+  };
+
+  const clipTimings = useMemo(() => {
+    let acc = 0;
+    return clips.map((c) => {
+      const start = acc;
+      const dur = Math.max(2, c.durationSec);
+      acc += dur;
+      return { id: c.id, start, end: acc, dur };
+    });
+  }, [clips]);
+
   const totalAssembleSec = useMemo(
     () => clips.reduce((sum, c) => sum + Math.max(2, c.durationSec), 0),
     [clips],
+  );
+
+  const songSuggestions = useMemo(
+    () => getSongSuggestions(contentCategory === 'tutorial' ? 'coding' : contentCategory === 'vlog' ? 'journey' : 'creator', totalAssembleSec || 30),
+    [contentCategory, totalAssembleSec],
   );
 
   const handleExportAssembled = async () => {
@@ -561,7 +630,7 @@ export function VideoStudioPage() {
         }
       }
       if (assembleMood !== 'none') {
-        synth = startMoodSynth(audioCtx, dest, assembleMood, libVoice ? 0.22 : 0.48);
+        synth = startMoodSynth(audioCtx, dest, assembleMood, assembleMusicVol);
       }
       tracks.push(...dest.stream.getAudioTracks());
     }
@@ -590,7 +659,7 @@ export function VideoStudioPage() {
       const { clip, el } = loaded[i];
       const durMs = Math.max(2, clip.durationSec) * 1000;
       if (el instanceof HTMLVideoElement) {
-        el.currentTime = 0;
+        el.currentTime = Math.max(0, clip.trimStartSec || 0);
         el.play().catch(() => {});
       }
       const clipStart = performance.now();
@@ -605,13 +674,24 @@ export function VideoStudioPage() {
           ctx.fillStyle = '#0F172A';
           ctx.fillRect(0, 0, w, h);
 
-          // Cover-fit media with subtle slow zoom
+          // Apply per-scene color filter & transition
+          ctx.save();
+          ctx.filter = FILTER_CSS[clip.filter] || 'none';
+          if (clip.transition === 'fade') {
+            const fadeIn = Math.min(1, localT / 0.14);
+            const fadeOut = localT > 0.88 ? Math.max(0, (1 - localT) / 0.12) : 1;
+            ctx.globalAlpha = Math.min(fadeIn, fadeOut);
+          }
+
+          // Cover-fit media with subtle zoom transition
           const srcW = el instanceof HTMLImageElement ? el.naturalWidth || w : el.videoWidth || w;
           const srcH = el instanceof HTMLImageElement ? el.naturalHeight || h : el.videoHeight || h;
-          const baseScale = Math.max(w / srcW, h / srcH) * (1 + (clip.kind === 'image' ? localT * 0.05 : 0));
+          const zoomBoost = clip.transition === 'zoom' ? localT * 0.12 : clip.kind === 'image' ? localT * 0.05 : 0;
+          const baseScale = Math.max(w / srcW, h / srcH) * (1 + zoomBoost);
           const dw = srcW * baseScale;
           const dh = srcH * baseScale;
           ctx.drawImage(el, (w - dw) / 2, (h - dh) / 2, dw, dh);
+          ctx.restore();
 
           // Optional clean caption overlay respecting Content Settings
           if (clip.caption.trim()) {
@@ -723,19 +803,29 @@ export function VideoStudioPage() {
             Record yourself on camera with a teleprompter, capture your screen for tutorials, or assemble your own photos and clips into a real video.
           </p>
         </div>
-        <Link to="/app/text-to-video">
-          <Button variant="outline" size="sm">
-            <Sparkles className="h-4 w-4 text-primary" /> Or use Text to Animated Video
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/app/setup-guide">
+            <Button variant="outline" size="sm">
+              <ExternalLink className="h-3.5 w-3.5" /> Setup guide & links
+            </Button>
+          </Link>
+          <Link to="/app/text-to-video">
+            <Button variant="outline" size="sm">
+              <Sparkles className="h-4 w-4 text-primary" /> Text to Animated Video
+            </Button>
+          </Link>
+        </div>
       </div>
+
+      {/* Initial Sound Check (always handy before recording or editing) */}
+      <SoundCheckWidget compact />
 
       {/* Mode Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
           { key: 'camera', label: 'Record Camera + Teleprompter', icon: Camera },
           { key: 'screen', label: 'Record Screen Tutorial', icon: MonitorUp },
-          { key: 'assemble', label: 'Upload My Clips / Photos', icon: Layers },
+          { key: 'assemble', label: 'Video Editor & Timeline', icon: Layers },
         ].map((item) => (
           <button
             key={item.key}
@@ -1098,8 +1188,8 @@ export function VideoStudioPage() {
           <Card className="lg:col-span-7 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-semibold text-ink">Assemble Your Own Media Timeline</h2>
-                <p className="text-xs text-ink-secondary mt-0.5">Upload images or short video clips, reorder them, add captions, and export a single `.webm` video.</p>
+                <h2 className="text-base font-semibold text-ink">Video Editor & Timeline ({clips.length} scenes · {totalAssembleSec}s)</h2>
+                <p className="text-xs text-ink-secondary mt-0.5">Trim, split, duplicate, filter, add transitions, reorder clips, and mix suggested songs + voiceover.</p>
               </div>
               <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-control border border-line bg-surface hover:bg-canvas text-xs font-medium text-ink cursor-pointer">
                 <Upload className="h-3.5 w-3.5 text-primary" /> Add photos / clips
@@ -1107,62 +1197,149 @@ export function VideoStudioPage() {
               </label>
             </div>
 
+            {/* Visual Timeline Strip showing exact start_sec..end_sec (SRD v2 CL-VID-2) */}
+            {clips.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                  <span>0s</span>
+                  <span>Scene Timeline ({totalAssembleSec}s total)</span>
+                  <span>{totalAssembleSec}s</span>
+                </div>
+                <div className="flex gap-1 h-9 rounded-control bg-canvas border border-line p-1 overflow-x-auto">
+                  {clips.map((c, idx) => {
+                    const tm = clipTimings[idx];
+                    const flexGrow = Math.max(1, c.durationSec);
+                    return (
+                      <div
+                        key={c.id}
+                        style={{ flex: flexGrow }}
+                        title={`${c.name}: ${tm?.start.toFixed(1)}s–${tm?.end.toFixed(1)}s`}
+                        className="rounded-[6px] bg-primary-soft border border-primary/25 px-2 flex items-center justify-between gap-1 text-[10px] font-medium text-primary truncate min-w-[64px]"
+                      >
+                        <span className="truncate">#{idx + 1}</span>
+                        <span className="text-ink-muted">{tm?.start.toFixed(0)}–{tm?.end.toFixed(0)}s</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {clips.length === 0 ? (
               <div className="rounded-card border border-dashed border-line bg-canvas/60 py-10 text-center space-y-2">
                 <ImageIcon className="h-7 w-7 text-ink-muted mx-auto" />
                 <p className="text-sm font-medium text-ink">Your timeline is empty</p>
-                <p className="text-xs text-ink-secondary">Upload one or more photos or video clips above to build your own video.</p>
+                <p className="text-xs text-ink-secondary">Upload photos or video clips above to edit them with filters, trim, split, transitions, songs & voiceover.</p>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {clips.map((c, idx) => (
-                  <div key={c.id} className="rounded-control border border-line bg-canvas/50 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className="text-xs font-semibold text-primary">#{idx + 1}</span>
-                      {c.kind === 'image' ? (
-                        <img src={c.url} alt={c.name} className="h-12 w-12 rounded-[6px] object-cover border border-line shrink-0" />
-                      ) : (
-                        <video src={c.url} className="h-12 w-12 rounded-[6px] object-cover border border-line shrink-0" muted />
-                      )}
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-xs font-medium text-ink truncate">{c.name}</p>
-                        <input
-                          value={c.caption}
-                          onChange={(e) => setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, caption: e.target.value } : x)))}
-                          placeholder="Optional caption overlay…"
-                          className="w-full rounded-[6px] border border-line bg-surface px-2 py-1 text-xs text-ink"
-                        />
+              <div className="space-y-3">
+                {clips.map((c, idx) => {
+                  const tm = clipTimings[idx];
+                  return (
+                    <div key={c.id} className="rounded-control border border-line bg-canvas/50 p-3 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="text-xs font-semibold text-primary">#{idx + 1}</span>
+                          {c.kind === 'image' ? (
+                            <img src={c.url} alt={c.name} className="h-12 w-12 rounded-[6px] object-cover border border-line shrink-0" style={{ filter: FILTER_CSS[c.filter] }} />
+                          ) : (
+                            <video src={c.url} className="h-12 w-12 rounded-[6px] object-cover border border-line shrink-0" style={{ filter: FILTER_CSS[c.filter] }} muted />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="text-xs font-medium text-ink truncate">
+                              {c.name} <span className="text-ink-muted font-normal">({tm?.start.toFixed(1)}s–{tm?.end.toFixed(1)}s)</span>
+                            </p>
+                            <input
+                              value={c.caption}
+                              onChange={(e) => setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, caption: e.target.value } : x)))}
+                              placeholder="Optional caption overlay…"
+                              className="w-full rounded-[6px] border border-line bg-surface px-2 py-1 text-xs text-ink"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button type="button" onClick={() => splitClip(idx)} title="Split scene in half" aria-label="Split clip" className="p-1.5 rounded-[6px] text-ink-secondary hover:text-primary hover:bg-surface"><Scissors className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => duplicateClip(idx)} title="Duplicate scene" aria-label="Duplicate clip" className="p-1.5 rounded-[6px] text-ink-secondary hover:text-primary hover:bg-surface"><Copy className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => moveClip(idx, -1)} disabled={idx === 0} aria-label="Move up" className="p-1 text-ink-muted hover:text-ink disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => moveClip(idx, 1)} disabled={idx === clips.length - 1} aria-label="Move down" className="p-1 text-ink-muted hover:text-ink disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              URL.revokeObjectURL(c.url);
+                              setClips((prev) => prev.filter((x) => x.id !== c.id));
+                            }}
+                            aria-label="Remove clip"
+                            className="p-1 text-ink-muted hover:text-error"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Edit controls: Duration, Trim Start (videos), Color Filter, Transition */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <label className="space-y-0.5">
+                          <span className="text-ink-muted">Duration (s)</span>
+                          <input
+                            type="number"
+                            min={2}
+                            max={60}
+                            step={0.5}
+                            value={c.durationSec}
+                            onChange={(e) =>
+                              setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, durationSec: Math.max(2, Math.min(60, Number(e.target.value) || 4)) } : x)))
+                            }
+                            className="w-full rounded-[6px] border border-line bg-surface px-2 py-1 text-xs text-ink"
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="text-ink-muted">{c.kind === 'video' ? 'Trim start (s)' : 'Image crop'}</span>
+                          {c.kind === 'video' ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={300}
+                              step={0.5}
+                              value={c.trimStartSec}
+                              onChange={(e) =>
+                                setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, trimStartSec: Math.max(0, Number(e.target.value) || 0) } : x)))
+                              }
+                              className="w-full rounded-[6px] border border-line bg-surface px-2 py-1 text-xs text-ink"
+                            />
+                          ) : (
+                            <span className="block rounded-[6px] border border-line bg-canvas px-2 py-1 text-xs text-ink-muted">Auto cover</span>
+                          )}
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="text-ink-muted">Color filter</span>
+                          <select
+                            value={c.filter}
+                            onChange={(e) => setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, filter: e.target.value as ClipFilter } : x)))}
+                            className="w-full rounded-[6px] border border-line bg-surface px-2 py-1 text-xs text-ink"
+                          >
+                            <option value="none">Normal</option>
+                            <option value="warm">Warm</option>
+                            <option value="cool">Cool</option>
+                            <option value="contrast">High contrast</option>
+                            <option value="bw">Cinema B&amp;W</option>
+                          </select>
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="text-ink-muted">Transition</span>
+                          <select
+                            value={c.transition}
+                            onChange={(e) => setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, transition: e.target.value as ClipTransition } : x)))}
+                            className="w-full rounded-[6px] border border-line bg-surface px-2 py-1 text-xs text-ink"
+                          >
+                            <option value="cut">Hard cut</option>
+                            <option value="fade">Fade</option>
+                            <option value="zoom">Smooth zoom</option>
+                          </select>
+                        </label>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <input
-                        type="number"
-                        min={2}
-                        max={30}
-                        value={c.durationSec}
-                        onChange={(e) =>
-                          setClips((prev) => prev.map((x) => (x.id === c.id ? { ...x, durationSec: Math.max(2, Math.min(30, Number(e.target.value) || 4)) } : x)))
-                        }
-                        aria-label="Clip duration seconds"
-                        className="w-12 rounded-[6px] border border-line bg-surface px-1 py-1 text-xs text-center text-ink"
-                      />
-                      <span className="text-[11px] text-ink-muted mr-1">s</span>
-                      <button type="button" onClick={() => moveClip(idx, -1)} disabled={idx === 0} aria-label="Move up" className="p-1 text-ink-muted hover:text-ink disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
-                      <button type="button" onClick={() => moveClip(idx, 1)} disabled={idx === clips.length - 1} aria-label="Move down" className="p-1 text-ink-muted hover:text-ink disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          URL.revokeObjectURL(c.url);
-                          setClips((prev) => prev.filter((x) => x.id !== c.id));
-                        }}
-                        aria-label="Remove clip"
-                        className="p-1 text-ink-muted hover:text-error"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>
@@ -1179,6 +1356,26 @@ export function VideoStudioPage() {
                 <option key={m.id} value={m.id}>{m.label}</option>
               ))}
             </Select>
+            <label className="flex items-center gap-3 text-xs text-ink">
+              <span className="shrink-0">Music volume: {Math.round(assembleMusicVol * 100)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={assembleMusicVol}
+                onChange={(e) => setAssembleMusicVol(Number(e.target.value))}
+                className="flex-1 accent-primary"
+              />
+            </label>
+            <SongSuggestionsPanel
+              suggestions={songSuggestions}
+              activeMood={assembleMood}
+              onSelectMood={(mood) => {
+                setAssembleMood(mood);
+                toast.show(`Selected suggested track: ${MUSIC_MOODS.find((m) => m.id === mood)?.label}.`, 'success');
+              }}
+            />
             <VoiceLibraryAdjuster
               voices={savedVoices}
               selectedVoiceId={selectedVoiceId}

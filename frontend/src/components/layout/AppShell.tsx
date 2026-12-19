@@ -56,6 +56,7 @@ const ROUTE_LABELS: Record<string, string> = {
   'text-to-video': 'Text to Video',
   projects: 'Projects',
   'publish-hub': 'Multi-Platform Hub',
+  'setup-guide': 'Setup Guide & Links',
   'brand-studio': 'Brand Studio',
   calendar: 'Calendar',
   analytics: 'Analytics',
@@ -219,6 +220,7 @@ export function AppShell() {
 
         <div className="border-t border-line p-3 space-y-1">
           <SidebarLink to="/onboarding" icon={<Sparkles className="h-[18px] w-[18px]" />} label={t('nav.onboarding')} collapsed={collapsed} />
+          <SidebarLink to="/app/setup-guide" icon={<FileText className="h-[18px] w-[18px]" />} label="Setup Guide" collapsed={collapsed} />
           <SidebarLink to="/app/settings" icon={<Settings className="h-[18px] w-[18px]" />} label={t('nav.settings')} collapsed={collapsed} />
         </div>
       </aside>
