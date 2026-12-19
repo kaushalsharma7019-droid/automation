@@ -254,6 +254,66 @@ def test_full_milestone1_user_flow(client):
     assert hi_dir.json()["language"] == "hi"
     assert hi_dir.json()["scenes"][0]["world"] == "space"
 
+    # 8f. SRD v2 Core Loop: 6 platforms (no TikTok), variants, publish queue, retention -> exact scene map
+    plats = client.get("/api/v2/platforms")
+    assert plats.status_code == 200
+    plat_codes = [p["code"] for p in plats.json()["platforms"]]
+    assert plat_codes == ["youtube", "youtube_shorts", "instagram", "facebook", "linkedin", "x"]
+    assert "tiktok" not in plat_codes
+
+    engines = client.get("/api/v2/health/engines")
+    assert engines.status_code == 200
+    assert len(engines.json()["engines"]) == 6
+
+    v_gen = client.post("/api/v2/variants/generate", headers=headers, json={
+        "master_title": "3 Calm Habits for Beginners",
+        "master_text": "Start with one clear goal.\nKeep scenes focused and authentic.",
+        "asset_type": "video",
+        "source_style": "Humorous",
+        "language": "en",
+    })
+    assert v_gen.status_code == 201
+    assert v_gen.json()["generated_count"] == 6
+    linkedin_var = [x for x in v_gen.json()["items"] if x["platform_code"] == "linkedin"][0]
+    assert "professional" in linkedin_var["adaptation_reason"].lower()
+
+    # Queue manual fallback publish job -> confirm posted
+    pj = client.post("/api/v2/publish-jobs", headers=headers, json={"variant_id": linkedin_var["id"]})
+    assert pj.status_code == 201
+    assert pj.json()["status"] == "ready_manual"
+    confirm = client.post(f"/api/v2/publish-jobs/{pj.json()['id']}/confirm-manual", headers=headers, json={"platform_post_url": "https://linkedin.com/posts/example"})
+    assert confirm.status_code == 200
+    assert confirm.json()["status"] == "published"
+
+    # Save project with explicit timed scenes (0-5s, 5-12s, 12-20s) then map drop-off at second 7 -> scene 2
+    timed_proj = client.post("/api/text-to-video/save-project", headers=headers, json={
+        "title": "Retention Test Video",
+        "aspect_ratio": "9:16",
+        "theme": "motion",
+        "scenes": [
+            {"title": "Hook", "narration_text": "Quick hook", "duration_sec": 5},
+            {"title": "Slow Intro", "narration_text": "Long setup", "duration_sec": 7},
+            {"title": "Payoff", "narration_text": "Main lesson", "duration_sec": 8},
+        ],
+    })
+    proj_id = timed_proj.json()["id"]
+    ret = client.post("/api/v2/retention/analyze", headers=headers, json={
+        "project_id": proj_id,
+        "platform_code": "youtube",
+        "curve_points": [
+            {"second_offset": 0, "retention_pct": 100},
+            {"second_offset": 4, "retention_pct": 90},
+            {"second_offset": 7, "retention_pct": 52},
+            {"second_offset": 15, "retention_pct": 46},
+        ],
+    })
+    assert ret.status_code == 201
+    rj = ret.json()
+    assert rj["insight_level"] == "exact"
+    assert rj["steepest_drop_second"] == 7
+    assert "Slow Intro" in rj["weak_scene_title"]
+    assert rj["next_video_lesson"]
+
     srch = client.get("/api/search?q=Science", headers=headers)
     assert srch.status_code == 200
     assert len(srch.json()["results"]) >= 1

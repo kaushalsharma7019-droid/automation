@@ -41,5 +41,32 @@ def get_db():
 
 
 def init_db():
+    from sqlalchemy import inspect, text
     from app import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+
+    # Safe incremental column upgrades for existing local SQLite dev databases
+    if settings.database_url.startswith("sqlite"):
+        inspector = inspect(engine)
+        alter_statements = []
+        if inspector.has_table("creator_profiles"):
+            cols = {c["name"] for c in inspector.get_columns("creator_profiles")}
+            for col_name, ddl in [
+                ("age_range", "TEXT DEFAULT ''"),
+                ("qualification", "TEXT DEFAULT ''"),
+                ("target_audience", "TEXT DEFAULT ''"),
+            ]:
+                if col_name not in cols:
+                    alter_statements.append(f"ALTER TABLE creator_profiles ADD COLUMN {col_name} {ddl}")
+        if inspector.has_table("project_scenes"):
+            cols = {c["name"] for c in inspector.get_columns("project_scenes")}
+            for col_name, ddl in [
+                ("start_sec", "REAL DEFAULT 0.0"),
+                ("end_sec", "REAL DEFAULT 5.0"),
+            ]:
+                if col_name not in cols:
+                    alter_statements.append(f"ALTER TABLE project_scenes ADD COLUMN {col_name} {ddl}")
+        if alter_statements:
+            with engine.begin() as conn:
+                for stmt in alter_statements:
+                    conn.execute(text(stmt))

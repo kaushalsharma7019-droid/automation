@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import SessionLocal, init_db
-from app.routers import auth, dashboard, health, ideas, onboarding, settings as settings_router, video_to_text, workspace
+from app.routers import auth, dashboard, health, ideas, loop_v2, onboarding, settings as settings_router, video_to_text, workspace
 from app.services.seed import seed_catalog
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_catalog(db)
+        loop_v2.seed_platform_profiles(db)
     finally:
         db.close()
     logger.info("CreatorPilot AI API started (auth_mode=%s)", app_settings.auth_mode)
@@ -78,6 +79,7 @@ app.include_router(onboarding.router)
 app.include_router(dashboard.router)
 app.include_router(ideas.router)
 app.include_router(video_to_text.router)
+app.include_router(loop_v2.router)
 app.include_router(settings_router.router)
 app.include_router(workspace.router)
 

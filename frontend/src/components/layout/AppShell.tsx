@@ -55,6 +55,7 @@ const ROUTE_LABELS: Record<string, string> = {
   'video-to-text': 'Video to Text',
   'text-to-video': 'Text to Video',
   projects: 'Projects',
+  'publish-hub': 'Multi-Platform Hub',
   'brand-studio': 'Brand Studio',
   calendar: 'Calendar',
   analytics: 'Analytics',
@@ -140,7 +141,7 @@ export function AppShell() {
   const isCreateActive = ['/app/ideas', '/app/scripts', '/app/video-studio', '/app/video-to-text', '/app/text-to-video', '/app/brand-studio'].some((p) =>
     location.pathname.startsWith(p),
   );
-  const isContentActive = ['/app/projects', '/app/calendar', '/app/analytics', '/app/social-accounts'].some((p) =>
+  const isContentActive = ['/app/projects', '/app/publish-hub', '/app/calendar', '/app/analytics', '/app/social-accounts'].some((p) =>
     location.pathname.startsWith(p),
   );
 
@@ -204,6 +205,7 @@ export function AppShell() {
               </div>
             )}
             <SidebarLink to="/app/projects" icon={<FolderKanban className="h-[18px] w-[18px]" />} label={t('nav.projects')} collapsed={collapsed} />
+            <SidebarLink to="/app/publish-hub" icon={<Share2 className="h-[18px] w-[18px]" />} label="6-App Hub & Loop" collapsed={collapsed} />
             <SidebarLink to="/app/calendar" icon={<CalendarDays className="h-[18px] w-[18px]" />} label={t('nav.calendar')} collapsed={collapsed} />
             <SidebarLink to="/app/analytics" icon={<BarChart3 className="h-[18px] w-[18px]" />} label={t('nav.analytics')} collapsed={collapsed} />
             <SidebarLink to="/app/social-accounts" icon={<Share2 className="h-[18px] w-[18px]" />} label={t('nav.socialAccounts')} collapsed={collapsed} />

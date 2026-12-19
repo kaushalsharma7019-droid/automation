@@ -99,6 +99,9 @@ class OnboardingSaveRequest(BaseModel):
     professional_background: Optional[str] = None
     experience_level: Optional[str] = None
     expertise_summary: Optional[str] = None
+    age_range: Optional[str] = None
+    qualification: Optional[str] = None
+    target_audience: Optional[str] = None
     personal_experiences: Optional[str] = None
     skills: Optional[list[SkillItem]] = None
     goals: Optional[list[GoalItem]] = None

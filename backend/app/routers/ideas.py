@@ -893,13 +893,20 @@ def save_project_from_plan(
     )
     db.add(project)
     db.flush()
+    running_sec = 0.0
     for idx, s in enumerate(payload.scenes):
+        dur = max(1.0, float(s.get("duration_sec", 5)))
+        start_sec = round(running_sec, 2)
+        end_sec = round(running_sec + dur, 2)
+        running_sec = end_sec
         db.add(ProjectScene(
             project_id=project.id,
             user_id=user.id,
             order_index=idx + 1,
             title=str(s.get("title", f"Scene {idx + 1}"))[:190],
-            duration_sec=float(s.get("duration_sec", 5)),
+            duration_sec=dur,
+            start_sec=start_sec,
+            end_sec=end_sec,
             narration_text=str(s.get("narration_text", "")),
             subtitle_text=str(s.get("subtitle_text", "")),
             transition=str(s.get("transition", "none"))[:38],
@@ -982,6 +989,8 @@ def list_user_projects(user: User = Depends(get_current_user), db: Session = Dep
                     "order_index": sc.order_index,
                     "title": sc.title,
                     "duration_sec": sc.duration_sec,
+                    "start_sec": sc.start_sec,
+                    "end_sec": sc.end_sec,
                     "narration_text": sc.narration_text,
                     "subtitle_text": sc.subtitle_text,
                     "transition": sc.transition,

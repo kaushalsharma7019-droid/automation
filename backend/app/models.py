@@ -51,6 +51,9 @@ class CreatorProfile(Base):
     professional_background: Mapped[str] = mapped_column(Text, default="")
     experience_level: Mapped[str] = mapped_column(String(40), default="beginner")
     expertise_summary: Mapped[str] = mapped_column(Text, default="")
+    age_range: Mapped[str] = mapped_column(String(40), default="")
+    qualification: Mapped[str] = mapped_column(String(160), default="")
+    target_audience: Mapped[str] = mapped_column(Text, default="")
     hobbies: Mapped[list] = mapped_column(JSON, default=list)
     personal_experiences: Mapped[str] = mapped_column(Text, default="")
     discussion_topics: Mapped[list] = mapped_column(JSON, default=list)
@@ -245,6 +248,8 @@ class ProjectScene(Base):
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     title: Mapped[str] = mapped_column(String(200), default="")
     duration_sec: Mapped[float] = mapped_column(Float, default=5.0)
+    start_sec: Mapped[float] = mapped_column(Float, default=0.0)
+    end_sec: Mapped[float] = mapped_column(Float, default=5.0)
     visual_asset_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     narration_text: Mapped[str] = mapped_column(Text, default="")
     subtitle_text: Mapped[str] = mapped_column(Text, default="")
@@ -489,4 +494,89 @@ class UsageRecord(Base):
     provider: Mapped[str] = mapped_column(String(80), nullable=False)
     credits_used: Mapped[float] = mapped_column(Float, default=0.0)
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# =====================================================================
+# SRD v2 Core Loop Entities (Platform Adaptation, Publishing, Retention)
+# =====================================================================
+
+# 28. platform_profiles
+class PlatformProfile(Base):
+    __tablename__ = "platform_profiles"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    supported_assets: Mapped[list] = mapped_column(JSON, default=list)
+    aspect_ratios: Mapped[list] = mapped_column(JSON, default=list)
+    max_duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_caption_chars: Mapped[int] = mapped_column(Integer, default=2200)
+    tone_guidance: Mapped[str] = mapped_column(Text, default="")
+    audience_summary: Mapped[str] = mapped_column(Text, default="")
+    hashtag_rules: Mapped[str] = mapped_column(Text, default="")
+    style_adaptation_rule: Mapped[str] = mapped_column(Text, default="")
+    insight_level: Mapped[str] = mapped_column(String(24), default="basic")
+    eligibility_notes: Mapped[str] = mapped_column(Text, default="")
+    monetization_paths: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+# 29. platform_variants
+class PlatformVariant(Base):
+    __tablename__ = "platform_variants"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("content_projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    script_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True)
+    platform_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    asset_type: Mapped[str] = mapped_column(String(24), default="video")
+    source_style: Mapped[str] = mapped_column(String(48), default="Educational")
+    language: Mapped[str] = mapped_column(String(24), default="en")
+    aspect_ratio: Mapped[str] = mapped_column(String(16), default="9:16")
+    title: Mapped[str] = mapped_column(String(260), default="")
+    caption: Mapped[str] = mapped_column(Text, default="")
+    hashtags: Mapped[list] = mapped_column(JSON, default=list)
+    cta_line: Mapped[str] = mapped_column(Text, default="")
+    adaptation_reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="draft")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# 30. publish_jobs
+class PublishJob(Base):
+    __tablename__ = "publish_jobs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    variant_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("platform_variants.id", ondelete="SET NULL"), nullable=True)
+    platform_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    publish_mode: Mapped[str] = mapped_column(String(32), default="manual_fallback")
+    status: Mapped[str] = mapped_column(String(24), default="ready_manual")
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    platform_post_url: Mapped[str] = mapped_column(Text, default="")
+    user_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+# 31. video_retention
+class VideoRetention(Base):
+    __tablename__ = "video_retention"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("content_projects.id", ondelete="SET NULL"), nullable=True)
+    platform_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    data_source: Mapped[str] = mapped_column(String(32), default="manual_entry")
+    insight_level: Mapped[str] = mapped_column(String(24), default="approximate")
+    curve_points: Mapped[list] = mapped_column(JSON, default=list)
+    steepest_drop_second: Mapped[float | None] = mapped_column(Float, nullable=True)
+    steepest_drop_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    weak_scene_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    weak_scene_title: Mapped[str] = mapped_column(String(220), default="")
+    suggested_fix: Mapped[str] = mapped_column(Text, default="")
+    next_video_lesson: Mapped[str] = mapped_column(Text, default="")
+    applied_to_next_video: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

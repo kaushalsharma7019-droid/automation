@@ -327,13 +327,20 @@ def save_text_to_video_project(
     )
     db.add(project)
     db.flush()
+    running_sec = 0.0
     for idx, sc in enumerate(payload.scenes):
+        dur = max(1.0, float(sc.get("duration_sec", 4)))
+        start_sec = round(running_sec, 2)
+        end_sec = round(running_sec + dur, 2)
+        running_sec = end_sec
         db.add(ProjectScene(
             project_id=project.id,
             user_id=user.id,
             order_index=idx + 1,
             title=str(sc.get("title", f"Scene {idx + 1}"))[:190],
-            duration_sec=float(sc.get("duration_sec", 4)),
+            duration_sec=dur,
+            start_sec=start_sec,
+            end_sec=end_sec,
             narration_text=str(sc.get("narration_text", "")),
             subtitle_text=str(sc.get("narration_text", "")),
             transition="fade",

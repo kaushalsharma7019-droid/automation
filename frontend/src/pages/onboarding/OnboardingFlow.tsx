@@ -30,6 +30,9 @@ export interface OnboardingState {
   professional_background: string;
   experience_level: string;
   expertise_summary: string;
+  age_range?: string;
+  qualification?: string;
+  target_audience?: string;
   hobbies: string[];
   personal_experiences: string;
   discussion_topics: string[];
@@ -175,6 +178,9 @@ export function OnboardingFlow() {
           professional_background: data.professional_background,
           experience_level: data.experience_level,
           expertise_summary: data.expertise_summary,
+          age_range: data.age_range || '',
+          qualification: data.qualification || '',
+          target_audience: data.target_audience || '',
           personal_experiences: data.personal_experiences,
           skills: data.skills,
           goals: data.goals,
@@ -487,6 +493,34 @@ export function OnboardingFlow() {
                 onChange={(e) => setData({ ...data, professional_background: e.target.value })}
                 placeholder="e.g. School teacher, software engineer, small business owner"
               />
+
+              <div className="grid sm:grid-cols-3 gap-4 pt-2 border-t border-line">
+                <Select
+                  label="Age range (optional — SRD v2)"
+                  value={data.age_range || ''}
+                  onChange={(e) => setData({ ...data, age_range: e.target.value })}
+                >
+                  <option value="">Prefer not to say</option>
+                  <option value="under_18">Under 18</option>
+                  <option value="18_24">18–24</option>
+                  <option value="25_34">25–34</option>
+                  <option value="35_44">35–44</option>
+                  <option value="45_54">45–54</option>
+                  <option value="55_plus">55+</option>
+                </Select>
+                <Input
+                  label="Qualification (optional)"
+                  value={data.qualification || ''}
+                  onChange={(e) => setData({ ...data, qualification: e.target.value })}
+                  placeholder="e.g. Graduate, Diploma, Self-taught"
+                />
+                <Input
+                  label="Target audience you want to reach"
+                  value={data.target_audience || ''}
+                  onChange={(e) => setData({ ...data, target_audience: e.target.value })}
+                  placeholder="e.g. College students in India"
+                />
+              </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
