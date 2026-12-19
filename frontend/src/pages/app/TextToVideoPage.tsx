@@ -81,6 +81,37 @@ interface SavedScriptOption {
 type AspectRatio = '9:16' | '16:9' | '1:1';
 type AudioSourceMode = 'synth_music' | 'upload_audio' | 'record_voice' | 'silent';
 type RenderStyleMode = 'motion' | 'editorial';
+type SpeedPreset = 'fast' | 'balanced' | 'high';
+
+const SPEED_PRESETS: Record<
+  SpeedPreset,
+  { label: string; fps: number; bitrate: number; scale: number; fastMode: boolean; hint: string }
+> = {
+  fast: {
+    label: 'Ultra-Fast Draft (480p · 15 FPS)',
+    fps: 15,
+    bitrate: 1_200_000,
+    scale: 0.66,
+    fastMode: true,
+    hint: 'Fastest export & smallest file size (skips heavy bokeh/blur passes).',
+  },
+  balanced: {
+    label: 'Balanced (540p/720p · 24 FPS)',
+    fps: 24,
+    bitrate: 2_400_000,
+    scale: 0.85,
+    fastMode: false,
+    hint: 'Good quality and smooth motion with faster encode than 30 FPS.',
+  },
+  high: {
+    label: 'Full Quality (720p · 30 FPS)',
+    fps: 30,
+    bitrate: 3_500_000,
+    scale: 1,
+    fastMode: false,
+    hint: 'Full bokeh/emotion atmosphere & crispest output.',
+  },
+};
 
 const DIMENSIONS: Record<AspectRatio, { w: number; h: number; label: string }> = {
   '9:16': { w: 720, h: 1280, label: '9:16 Vertical (Shorts / Reels)' },
@@ -188,6 +219,8 @@ export function TextToVideoPage() {
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
 
   const [renderStyle, setRenderStyle] = useState<RenderStyleMode>('motion');
+  const [speedPreset, setSpeedPreset] = useState<SpeedPreset>('fast');
+  const [playingAll, setPlayingAll] = useState<boolean>(false);
   const [showTextOverlay, setShowTextOverlay] = useState<boolean>(false); // Default OFF: pure visual storytelling, no text dumped on video!
   const [globalEmotion, setGlobalEmotion] = useState<EmotionFeeling>('raw');
   const [emotionIntensity, setEmotionIntensity] = useState<number>(0.65);
@@ -365,7 +398,7 @@ export function TextToVideoPage() {
     );
   };
 
-  // Animate live preview subtly in motion mode so user IMMEDIATELY sees it is NOT a static PPT!
+  // Animate live preview subtly in motion mode — OR play full sequence instantly when playingAll=true!
   useEffect(() => {
     if (rendering || !canvasRef.current || scenes.length === 0) return;
     const { w, h } = DIMENSIONS[aspectRatio];
@@ -377,15 +410,33 @@ export function TextToVideoPage() {
 
     let rafId = 0;
     const start = performance.now();
-    const sc = scenes[safeIdx];
-    const customEl = sc.customMediaUrl ? customMediaCacheRef.current[sc.id] || null : null;
-    if (customEl instanceof HTMLVideoElement) {
-      customEl.play().catch(() => {});
-    }
+    const totalMs = Math.max(1000, totalSec * 1000);
 
     const loop = (now: number) => {
-      const localT = ((now - start) % 5200) / 5200;
-      const globalT = (safeIdx + localT) / Math.max(1, scenes.length);
+      let activeIdx = safeIdx;
+      let localT = ((now - start) % 5200) / 5200;
+      let globalT = (safeIdx + localT) / Math.max(1, scenes.length);
+
+      if (playingAll) {
+        const elapsed = (now - start) % totalMs;
+        globalT = elapsed / totalMs;
+        let acc = 0;
+        for (let i = 0; i < scenes.length; i++) {
+          const dMs = Math.max(2, scenes[i].durationSec) * 1000;
+          if (elapsed < acc + dMs) {
+            activeIdx = i;
+            localT = (elapsed - acc) / dMs;
+            break;
+          }
+          acc += dMs;
+        }
+      }
+
+      const sc = scenes[activeIdx];
+      const customEl = sc.customMediaUrl ? customMediaCacheRef.current[sc.id] || null : null;
+      if (customEl instanceof HTMLVideoElement && customEl.paused) {
+        customEl.play().catch(() => {});
+      }
       if (renderStyle === 'motion') {
         drawMotionSceneFrame(
           ctx,
@@ -400,6 +451,7 @@ export function TextToVideoPage() {
             emotionIntensity,
             showTextOverlay,
             customMediaEl: customEl,
+            fastMode: SPEED_PRESETS[speedPreset].fastMode,
           },
           localT,
           globalT,
@@ -413,7 +465,7 @@ export function TextToVideoPage() {
           w,
           h,
           { heading: sc.heading, body: sc.body, layout: sc.layout },
-          safeIdx,
+          activeIdx,
           scenes.length,
           Math.min(0.82, localT),
           globalT,
@@ -427,7 +479,7 @@ export function TextToVideoPage() {
     };
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [scenes, safeIdx, aspectRatio, themeKey, brandHandle, showProgress, audioMode, renderStyle, globalEmotion, emotionIntensity, showTextOverlay, rendering]);
+  }, [scenes, safeIdx, aspectRatio, themeKey, brandHandle, showProgress, audioMode, renderStyle, globalEmotion, emotionIntensity, showTextOverlay, speedPreset, playingAll, totalSec, rendering]);
 
   const handleUnderstandAndDirect = async (textOverride?: string, langOverride?: string) => {
     const content = (textOverride ?? rawText).trim();
@@ -591,7 +643,68 @@ export function TextToVideoPage() {
     }
   };
 
-  const handleRenderVideo = async () => {
+  const handleDirectExpress = async () => {
+    const content = rawText.trim();
+    if (!content) {
+      toast.show('Paste or upload text first.', 'error');
+      return;
+    }
+    setSpeedPreset('fast');
+    setDirecting(true);
+    try {
+      const res = await apiRequest<{
+        director_mode: string;
+        recommended_mood: MusicMood;
+        summary: string;
+        photorealistic_note: string;
+        scenes: Array<{
+          heading: string;
+          narration: string;
+          short_caption: string;
+          world: MotionWorld;
+          camera_motion: CameraMotion;
+          duration_sec: number;
+          visual_reason: string;
+          ai_video_prompt: string;
+        }>;
+      }>('/api/text-to-video/direct', {
+        method: 'POST',
+        body: JSON.stringify({ raw_text: content, aspect_ratio: aspectRatio, language: videoLanguage }),
+      });
+
+      const layouts: ExplainLayout[] = ['statement', 'comparison', 'steps', 'analogy', 'stat', 'checklist', 'quote'];
+      const fastScenes: VideoScene[] = res.scenes.slice(0, 6).map((s, idx) => ({
+        id: `fast-${Date.now()}-${idx}`,
+        heading: s.heading || `Scene ${idx + 1}`,
+        body: s.narration || s.short_caption,
+        shortCaption: s.short_caption || s.heading,
+        durationSec: 2.5, // Ultra-fast crisp pacing (~2.5s/scene!)
+        world: MOTION_WORLDS.some((mw) => mw.id === s.world) ? s.world : 'journey',
+        cameraMotion: (['zoom_in', 'zoom_out', 'pan_right', 'drift'] as CameraMotion[]).includes(s.camera_motion)
+          ? s.camera_motion
+          : 'zoom_in',
+        layout: layouts[idx % layouts.length],
+        visualReason: s.visual_reason,
+        aiVideoPrompt: s.ai_video_prompt,
+      }));
+      setScenes(fastScenes);
+      setPreviewIdx(0);
+      setDirectorMode(res.director_mode);
+      setDirectorSummary(`${res.summary} (Express Fast Mode: 2.5s/scene)`);
+      if (res.recommended_mood && res.recommended_mood !== 'none') setMusicMood(res.recommended_mood);
+      setRenderStyle('motion');
+      setDirecting(false);
+      // Immediately kick off export using fastScenes!
+      await handleRenderVideo(fastScenes, 'fast');
+    } catch (err: any) {
+      setDirecting(false);
+      toast.show(err?.message || 'Express generation failed.', 'error');
+    }
+  };
+
+  const handleRenderVideo = async (scenesOverride?: VideoScene[], presetOverride?: SpeedPreset) => {
+    const activeScenes = scenesOverride || scenes;
+    const presetCfg = SPEED_PRESETS[presetOverride || speedPreset];
     if (!recorderSupported) {
       toast.show('Your browser does not support MediaRecorder. Try Chrome, Edge, or Firefox.', 'error');
       return;
@@ -601,14 +714,19 @@ export function TextToVideoPage() {
       return;
     }
     stopMusicPreview();
+    setPlayingAll(false);
     const canvas = canvasRef.current;
-    if (!canvas || scenes.length === 0) return;
+    if (!canvas || activeScenes.length === 0) return;
 
-    const { w, h } = DIMENSIONS[aspectRatio];
+    const baseDim = DIMENSIONS[aspectRatio];
+    const w = Math.max(360, Math.round((baseDim.w * presetCfg.scale) / 2) * 2);
+    const h = Math.max(360, Math.round((baseDim.h * presetCfg.scale) / 2) * 2);
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const exportTotalSec = activeScenes.reduce((sum, s) => sum + Math.max(2, s.durationSec), 0);
 
     if (videoUrl) {
       URL.revokeObjectURL(videoUrl);
@@ -618,9 +736,9 @@ export function TextToVideoPage() {
     cancelRef.current = false;
     setRendering(true);
     setRenderPct(0);
-    setRenderLabel('Preparing animated video & audio tracks…');
+    setRenderLabel(`Fast export (${w}×${h} @ ${presetCfg.fps} FPS)…`);
 
-    const videoStream = canvas.captureStream(30);
+    const videoStream = canvas.captureStream(presetCfg.fps);
     const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
 
     let audioCtx: AudioContext | null = null;
@@ -671,7 +789,7 @@ export function TextToVideoPage() {
     const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
 
     const chunks: Blob[] = [];
-    const recorder = new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: 3_500_000 });
+    const recorder = new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: presetCfg.bitrate });
     recorderRef.current = recorder;
     recorder.ondataavailable = (ev) => {
       if (ev.data.size > 0) chunks.push(ev.data);
@@ -681,7 +799,7 @@ export function TextToVideoPage() {
     });
     recorder.start(250);
 
-    const totalMs = totalSec * 1000;
+    const totalMs = exportTotalSec * 1000;
     const startTs = performance.now();
 
     await new Promise<void>((resolve) => {
@@ -694,10 +812,10 @@ export function TextToVideoPage() {
         const globalProgress = Math.min(1, elapsed / totalMs);
 
         let acc = 0;
-        let activeIdx = scenes.length - 1;
+        let activeIdx = activeScenes.length - 1;
         let localProgress = 1;
-        for (let i = 0; i < scenes.length; i++) {
-          const dMs = Math.max(3, scenes[i].durationSec) * 1000;
+        for (let i = 0; i < activeScenes.length; i++) {
+          const dMs = Math.max(2, activeScenes[i].durationSec) * 1000;
           if (elapsed < acc + dMs) {
             activeIdx = i;
             localProgress = (elapsed - acc) / dMs;
@@ -706,7 +824,7 @@ export function TextToVideoPage() {
           acc += dMs;
         }
 
-        const sc = scenes[activeIdx];
+        const sc = activeScenes[activeIdx];
         const customEl = sc.customMediaUrl ? customMediaCacheRef.current[sc.id] || null : null;
         if (customEl instanceof HTMLVideoElement && customEl.paused) {
           customEl.play().catch(() => {});
@@ -725,6 +843,7 @@ export function TextToVideoPage() {
               emotionIntensity,
               showTextOverlay,
               customMediaEl: customEl,
+              fastMode: presetCfg.fastMode,
             },
             localProgress,
             globalProgress,
@@ -739,7 +858,7 @@ export function TextToVideoPage() {
             h,
             { heading: sc.heading, body: sc.body, layout: sc.layout },
             activeIdx,
-            scenes.length,
+            activeScenes.length,
             localProgress,
             globalProgress,
             themeKey,
@@ -751,7 +870,7 @@ export function TextToVideoPage() {
 
         const pct = Math.round(globalProgress * 100);
         setRenderPct(pct);
-        setRenderLabel(`Rendering animated scene ${activeIdx + 1}/${scenes.length} · ${pct}%`);
+        setRenderLabel(`Exporting ${activeIdx + 1}/${activeScenes.length} · ${pct}% (${presetCfg.fps} FPS)`);
 
         if (elapsed >= totalMs) {
           resolve();
@@ -778,7 +897,7 @@ export function TextToVideoPage() {
 
     setVideoUrl(URL.createObjectURL(blob));
     setVideoSizeBytes(blob.size);
-    setVideoDurationSec(totalSec);
+    setVideoDurationSec(exportTotalSec);
     setVideoHasAudio(audioIncluded);
     setRenderPct(100);
     setRenderLabel('Complete');
@@ -939,9 +1058,14 @@ export function TextToVideoPage() {
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-ink-muted max-w-md">{directorSummary}</p>
-              <Button loading={directing} onClick={() => handleUnderstandAndDirect()}>
-                <Wand2 className="h-4 w-4" /> Understand text & direct scenes
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" loading={directing} onClick={() => handleUnderstandAndDirect()}>
+                  <Wand2 className="h-4 w-4" /> Direct scenes only
+                </Button>
+                <Button loading={directing || rendering} onClick={handleDirectExpress}>
+                  <Film className="h-4 w-4" /> Direct Express: Text → Video (Fast)
+                </Button>
+              </div>
             </div>
           </Card>
 
@@ -1385,9 +1509,43 @@ export function TextToVideoPage() {
 
             {rendering && <ProgressBar value={renderPct} />}
 
+            <div className="space-y-1.5">
+              <Select
+                label="Export speed preset"
+                value={speedPreset}
+                onChange={(e) => setSpeedPreset(e.target.value as SpeedPreset)}
+              >
+                {Object.entries(SPEED_PRESETS).map(([k, cfg]) => (
+                  <option key={k} value={k}>{cfg.label}</option>
+                ))}
+              </Select>
+              <p className="text-[11px] text-ink-muted">{SPEED_PRESETS[speedPreset].hint}</p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={() => {
+                  const next = !playingAll;
+                  setPlayingAll(next);
+                  if (next && !previewingMusic && audioMode === 'synth_music' && musicMood !== 'none') {
+                    toggleMusicPreview();
+                  } else if (!next && previewingMusic) {
+                    stopMusicPreview();
+                  }
+                }}
+              >
+                {playingAll ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {playingAll ? 'Stop instant play' : 'Instant Play (0s wait)'}
+              </Button>
+            </div>
+
             <div className="flex flex-wrap gap-2">
               {!rendering ? (
-                <Button className="flex-1" size="lg" onClick={handleRenderVideo}>
+                <Button className="flex-1" size="lg" onClick={() => handleRenderVideo()}>
                   <Film className="h-4 w-4" /> Export video ({totalSec}s)
                 </Button>
               ) : (

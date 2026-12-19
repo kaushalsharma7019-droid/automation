@@ -130,6 +130,7 @@ export interface DirectedSceneRender {
   emotionIntensity?: number; // 0..1
   showTextOverlay?: boolean; // false = pure visual storytelling, zero text slapped on video!
   customMediaEl?: HTMLImageElement | HTMLVideoElement | null;
+  fastMode?: boolean; // true = skips heavy radial/bokeh passes for faster low-latency export
 }
 
 export function drawEmotionAtmosphere(
@@ -306,13 +307,14 @@ export function drawMotionSceneFrame(
   const emotionIntensity = scene.emotionIntensity ?? 0.65;
   const eCfg = EMOTION_FEELINGS.find((e) => e.id === emotion) || EMOTION_FEELINGS[0];
 
-  // Organic subtle handheld camera sway scaled by emotion
-  const swayX = Math.sin(t * Math.PI * 4) * w * 0.005 * eCfg.sway * emotionIntensity;
-  const swayY = Math.cos(t * Math.PI * 3) * h * 0.004 * eCfg.sway * emotionIntensity;
+  // Organic subtle handheld camera sway scaled by emotion (reduced in fastMode)
+  const swayScale = scene.fastMode ? 0 : 1;
+  const swayX = Math.sin(t * Math.PI * 4) * w * 0.005 * eCfg.sway * emotionIntensity * swayScale;
+  const swayY = Math.cos(t * Math.PI * 3) * h * 0.004 * eCfg.sway * emotionIntensity * swayScale;
 
   // Smooth camera transform (zoom / pan / drift + organic emotion sway)
   ctx.save();
-  if (scene.customMediaEl) {
+  if (scene.customMediaEl && !scene.fastMode) {
     ctx.filter = emotionIntensity > 0.05 ? eCfg.filter : 'none';
   }
   let scale = 1;
@@ -794,8 +796,17 @@ export function drawMotionSceneFrame(
 
   ctx.restore();
 
-  // Apply Raw Emotion & Feeling atmosphere (color wash, light leak, floating bokeh, breathing vignette)
-  drawEmotionAtmosphere(ctx, w, h, t, emotion, emotionIntensity);
+  // Apply Raw Emotion & Feeling atmosphere (lightweight tint only when fastMode is active)
+  if (scene.fastMode) {
+    const cfg = EMOTION_FEELINGS.find((e) => e.id === emotion) || EMOTION_FEELINGS[0];
+    ctx.save();
+    ctx.globalAlpha = emotionIntensity;
+    ctx.fillStyle = cfg.tint;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  } else {
+    drawEmotionAtmosphere(ctx, w, h, t, emotion, emotionIntensity);
+  }
 
   // Only draw text overlay if explicitly requested (never dump text over bare ongoing video!)
   const shouldDrawCaption = scene.showTextOverlay === true && scene.shortCaption.trim().length > 0;
