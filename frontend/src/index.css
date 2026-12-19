@@ -1,0 +1,87 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Centralized CreatorPilot AI design tokens */
+:root {
+  --cp-bg: #f8fafc;
+  --cp-surface: #ffffff;
+  --cp-primary: #6257e8;
+  --cp-primary-hover: #5045d4;
+  --cp-secondary: #16b8a6;
+  --cp-text: #172033;
+  --cp-text-secondary: #687386;
+  --cp-text-muted: #929bad;
+  --cp-border: #e7eaf0;
+  --cp-success: #16a36a;
+  --cp-warning: #e9a23b;
+  --cp-error: #dc5555;
+  --cp-radius-card: 14px;
+  --cp-radius-control: 10px;
+}
+
+/* Adjustable font scale (SRD FR-NAV-4 / NFR-7) */
+html[data-font-scale='normal'] {
+  font-size: 16px;
+}
+html[data-font-scale='large'] {
+  font-size: 17.5px;
+}
+html[data-font-scale='xl'] {
+  font-size: 19px;
+}
+
+/* High contrast mode (SRD NFR-7) */
+html[data-high-contrast='true'] {
+  --cp-bg: #ffffff;
+  --cp-border: #475569;
+  --cp-text: #020617;
+  --cp-text-secondary: #1e293b;
+}
+
+body {
+  font-family: 'Inter', 'Manrope', system-ui, -apple-system, sans-serif;
+  background-color: var(--cp-bg);
+  color: var(--cp-text);
+  overflow-x: hidden;
+}
+
+/* Accessible focus outlines */
+:focus-visible {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: 2px;
+}
+
+/* Skip link for keyboard navigation */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  background: var(--cp-primary);
+  color: #ffffff;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+.skip-link:focus {
+  left: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer utilities {
+  .cp-card {
+    background-color: var(--cp-surface);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--cp-radius-card);
+    box-shadow: 0 1px 3px rgba(23, 32, 51, 0.04);
+  }
+}
