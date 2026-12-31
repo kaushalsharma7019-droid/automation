@@ -238,17 +238,17 @@ export function LandingPage() {
             CreatorPilot AI turns your real interests, knowledge, and goals into a clear content direction, structured scripts, multi-format videos, and honest growth guidance—all in one calm workspace.
           </p>
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
-            <Link to="/signup" className="w-full sm:w-auto">
+            <Link to="/prototype" className="w-full sm:w-auto">
               <Button size="lg" className="w-full sm:w-auto px-6">
-                Create your free studio
+                Try working prototype
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <a href="#preview" className="w-full sm:w-auto">
+            <Link to="/signup" className="w-full sm:w-auto">
               <Button variant="outline" size="lg" className="w-full sm:w-auto">
-                Explore product tour
+                Create free account
               </Button>
-            </a>
+            </Link>
           </div>
           <p className="mt-4 text-xs text-ink-muted">
             No card required · Every onboarding step is skippable · OAuth-only social connections

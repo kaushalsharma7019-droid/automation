@@ -48,6 +48,7 @@ interface SearchHit {
 
 const ROUTE_LABELS: Record<string, string> = {
   home: 'Home',
+  prototype: 'Working Prototype',
   explore: 'Explore',
   ideas: 'Ideas',
   scripts: 'Scripts',
@@ -182,6 +183,7 @@ export function AppShell() {
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
           <SidebarLink to="/app/home" icon={<Home className="h-[18px] w-[18px]" />} label={t('nav.home')} collapsed={collapsed} />
+          <SidebarLink to="/app/prototype" icon={<Sparkles className="h-[18px] w-[18px]" />} label="Live Prototype" collapsed={collapsed} />
           <SidebarLink to="/app/explore" icon={<Compass className="h-[18px] w-[18px]" />} label={t('nav.explore')} collapsed={collapsed} />
 
           {/* Destination 3: Create group */}

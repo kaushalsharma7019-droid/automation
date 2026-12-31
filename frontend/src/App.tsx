@@ -20,6 +20,7 @@ import { TextToVideoPage } from './pages/app/TextToVideoPage';
 import { VideoStudioPage } from './pages/app/VideoStudioPage';
 import { MultiPlatformHubPage } from './pages/app/MultiPlatformHubPage';
 import { VideoPipelinePage } from './pages/app/VideoPipelinePage';
+import { PrototypePage } from './pages/app/PrototypePage';
 import { SetupGuidePage } from './pages/app/SetupGuidePage';
 import { SettingsPage } from './pages/app/SettingsPage';
 import {
@@ -56,6 +57,7 @@ export function App() {
             <Routes>
               {/* Public routes */}
               <Route path="/" element={<LandingPage />} />
+              <Route path="/prototype" element={<PrototypePage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -89,6 +91,7 @@ export function App() {
               >
                 <Route index element={<Navigate to="/app/home" replace />} />
                 <Route path="home" element={<HomePage />} />
+                <Route path="prototype" element={<PrototypePage embedded />} />
                 <Route path="explore" element={<ExplorePage />} />
                 <Route path="ideas" element={<IdeasPage />} />
                 <Route path="ideas/:id" element={<IdeaDetailPage />} />
